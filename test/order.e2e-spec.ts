@@ -105,7 +105,6 @@ describe('order handling', () => {
     const stored = await prisma.esimUnit.findUniqueOrThrow({ where: { id: unit.id } });
     expect(stored.issuedAt?.toISOString()).toBe(issued.issuedAt?.toISOString());
     expect(await prisma.delivery.count()).toBe(1);
-    expect(await prisma.providerWebhookEvent.count()).toBe(1);
     expect(await prisma.esimUnit.count()).toBe(1);
   });
 

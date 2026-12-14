@@ -68,7 +68,6 @@ erDiagram
 | `Delivery` | Stub delivery row for each unit, `revokedAt` | A refund revokes the delivery. A revoked row cannot send again. |
 | `Refund` | `buyerAmountMyrCents`, `providerCreditUsdCents` (nullable, 0 allowed), status | The two refund amounts stay separate, as the assignment requires. |
 | `ProviderCall` | Each provider create call, unique `idempotencyKey` | The stub provider uses this table. The real provider applies the same key. |
-| `ProviderWebhookEvent` | Each webhook body, unique `eventKey`, `signatureValid`, `error` | The unique key is the idempotency lock for webhooks. The row also helps support. |
 
 ### 3.2 Rules that the schema enforces
 
@@ -76,7 +75,7 @@ erDiagram
 2. `ProviderCall.idempotencyKey` is unique. The stub provider answers a retry with the first result, like the real provider.
 3. `Order(channel, channelOrderNo)` is unique. A repeated marketplace push is one order.
 4. `Order(channel, externalOrderNo)` is unique. Shopee and Lazada retries are safe.
-5. `ProviderWebhookEvent.eventKey` is unique. A duplicate webhook does no work.
+5. `Delivery.unitId` is unique. A duplicate webhook cannot send the eSIM twice.
 6. `Variation(listingId, tier1Value, tier2Value)` is unique. A listing cannot hold the same SKU twice.
 7. `Variation(listingId, providerProductId)` is unique. One listing sells one product one time.
 8. `EsimUnit(orderItemId, unitIndex)` is unique. Unit numbering is stable.
@@ -94,7 +93,6 @@ erDiagram
 | `EsimUnit(status)` | A retry worker finds the units that are still `PENDING`. |
 | `EsimUnit(iccid)` and `EsimUnit(providerOrderNo)` | A provider webhook finds its unit by ICCID or by provider order number. |
 | `Refund(orderId)` | The order view loads the refunds of one order. |
-| `ProviderWebhookEvent.eventKey` (unique) | Duplicate check on the webhook path. |
 
 ### 3.4 Choices that a reviewer may ask about
 
@@ -291,7 +289,8 @@ Idempotency:
 - A repeated website order returns the same order with `created: false`.
 - A unit holds its `idempotencyKey` before the provider call. A retry sends the same key.
 - A timeout keeps the unit `PENDING`, so the retry cannot buy a second eSIM.
-- A duplicate webhook gets `{"code":"0000","msg":"success"}` and does no work.
+- A duplicate webhook gets `{"code":"0000","msg":"success"}` and does no work. The eSIM unit holds the state, so no event table is needed.
+- If our handler fails, the answer is `503` and the provider sends the event again. A unit that is `ISSUED` without a delivery is delivered on that retry.
 - A unit in a final state ignores a new event.
 
 Webhook signature: remove `sign`, flatten with dot paths, join key and value, sort, then `md5(secret + joined + secret)`.
@@ -470,7 +469,7 @@ The suite has 26 tests in 3 files. Jest uses a separate database file, `prisma/t
 5. The provider cost and the exchange rate are snapshots on the order.
 6. The grouping uses contiguous ranges of the data list and of the day list.
 7. Shopee and Lazada push bodies are stubs. The live system must call the order detail and finance endpoints.
-8. The provider webhook answers `0000` also when our handler fails. The event row keeps the error so a replay is possible.
+8. The provider webhook answers `0000` when it cannot find the order, and `503` when our handler fails. The `503` makes the provider retry, and the unit state makes the retry safe. No event table is kept.
 9. Delivery is a stub row. Email and chat are out of scope.
 
 ## 13. Thin parts by design
@@ -487,7 +486,7 @@ The suite has 26 tests in 3 files. Jest uses a separate database file, `prisma/t
 
 1. Add a real Shopee and Lazada client: order detail, escrow, finance, price update.
 2. Add authentication and roles for the admin routes.
-3. Add a queue and a scheduler for catalogue sync, price push, unit retry and webhook replay.
+3. Add a queue and a scheduler for the catalogue sync and the unit retry.
 4. Reconcile open units with `order/orders` and `order/list` to catch a missed webhook.
 5. Add a read-only rules page for the admin, so a support agent can see the caps that a channel applies.
 6. Add a contract test for the provider client against a recorded HTTP server.

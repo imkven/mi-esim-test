@@ -50,7 +50,7 @@ Where: `src/grouping/engine.ts`, `src/scripts/print-grouping.ts`, `docs/GROUPING
 - [x] Platform ids use two columns, not a map table: `Listing.platformListingId` and `Variation.platformSku`.
 - [x] Order, order item and eSIM unit in three levels. The unit carries idempotency, delivery and refund.
 - [x] Cost and exchange rate snapshots on the order and the item.
-- [x] Unique keys for order, provider call, webhook event, SKU and unit number.
+- [x] Unique keys for order, provider call, SKU, unit number and delivery.
 - [x] Price history is not a table. See README 3.4 for the reason.
 - [x] Indexes for the shop page, the webhook path, the retry worker and the report.
 - [x] Diagram and walk-through in the README.
@@ -84,7 +84,7 @@ Where: `prisma/schema.prisma`, README section 3.
 - [x] Failure path: failure code and unit `FAILED`.
 - [x] Duplicate order protection.
 - [x] Duplicate provider call protection.
-- [x] Duplicate webhook protection.
+- [x] Duplicate webhook protection from the eSIM unit state, not from an event table.
 - [x] Signature check. A wrong signature gets HTTP 401.
 - [x] Webhook answers `{"code":"0000","msg":"success"}`.
 - [~] The delivery is a stub row. No email or chat.

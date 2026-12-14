@@ -297,7 +297,12 @@ export class OrdersService {
       include: { orderItem: true },
     });
     if (!unit) return;
-    if (FINAL_UNIT_STATES.includes(unit.status)) return;
+    if (FINAL_UNIT_STATES.includes(unit.status)) {
+      // A previous attempt can set ISSUED and then fail to deliver. The
+      // provider retry must repair this, so try the delivery again.
+      if (unit.status === UNIT_STATUS.ISSUED) await this.deliverUnit(unit.id);
+      return;
+    }
 
     const info = body.data?.orderInfo;
     if (body.code === '0000' && info) {

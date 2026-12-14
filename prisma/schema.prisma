@@ -195,20 +195,6 @@ model ProviderCall {
   createdAt       DateTime @default(now())
 }
 
-// Every provider webhook body we receive. The unique event key stops
-// duplicate processing.
-model ProviderWebhookEvent {
-  id             Int       @id @default(autoincrement())
-  eventKey       String    @unique
-  eventType      Int
-  signature      String?
-  signatureValid Boolean
-  payload        String
-  receivedAt     DateTime  @default(now())
-  processedAt    DateTime?
-  error          String?
-}
-
 // One refund request. Buyer amount and provider credit stay separate.
 model Refund {
   id                       Int       @id @default(autoincrement())
