@@ -148,29 +148,8 @@ Effect: the listing count is the smallest possible for this model. The engine gi
 
 ### 4.3 Result
 
-Every listing, with its day values, data values, SKUs, price range and ratio:
-[**`docs/GROUPING.md`**](docs/GROUPING.md).
+The full tables for each channel and destination are in [**`docs/GROUPING.md`**](docs/GROUPING.md).
 The same data as JSON: [`docs/grouping.json`](docs/grouping.json).
-
-| Channel | Rules | Listings | Variations | Average SKUs | SKU use of cap | Check |
-|---|---|---|---|---|---|---|
-| Our website | 2 tiers, no SKU cap, no ratio cap | 10 | 570 | 57.0 | - | PASS |
-| Shopee MY | 2 tiers, 50 SKUs, 7x ratio | 34 | 570 | 16.8 | 34% | PASS |
-| Lazada MY | 2 tiers, 60 SKUs, no ratio cap | 11 | 570 | 51.8 | 86% | PASS |
-
-Listings for each destination:
-
-| Channel | China | Hong Kong & Macau | Singapore | Thailand | Vietnam |
-|---|---|---|---|---|---|
-| Our website | 2 | 2 | 2 | 2 | 2 |
-| Shopee MY | 7 | 6 | 7 | 7 | 7 |
-| Lazada MY | 2 | 3 | 2 | 2 | 2 |
-
-The check proves two things:
-- Each listing obeys the SKU cap and the price ratio cap.
-- Each of the 570 products appears in exactly one variation of each channel.
-
-Nothing is dropped.
 
 ### 4.4 Why the simple grouping is not possible
 
