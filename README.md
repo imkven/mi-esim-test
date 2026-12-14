@@ -72,14 +72,16 @@ erDiagram
 
 The design follows one rule: **write the key before you act, and let the database refuse the second row.** Application code can forget a check. A unique constraint cannot.
 
-| Boundary | What can arrive twice | The database rule | The second attempt gets |
+| Boundary | What can arrive twice | The database rule | Remarks |
 |---|---|---|---|
-| Website order | The buyer presses pay twice, or the request is retried | `Order(channel, channelOrderNo)` unique | The first order, with `created: false`. No new unit and no provider call. |
-| Shopee or Lazada push | The platform sends the same order again | `Order(channel, externalOrderNo)` unique | The first order. No new unit. |
-| One eSIM | A retry after a timeout | `EsimUnit.idempotencyKey` unique, and the key is stored before the call | The same key goes out again. The provider answers with the first order number. |
-| Provider webhook | The provider repeats event 1, 4 or 5 | `EsimUnit.status` final state, and `Delivery.unitId` unique | `{"code":"0000","msg":"success"}` and no work. One delivery row stays. |
-| Refund | Two admins refund the same eSIM | `EsimUnit.refundId` holds one value | HTTP 409 Conflict. |
-| Listing build | The build runs two times | `Variation(listingId, tier1Value, tier2Value)` unique, and `Variation(listingId, providerProductId)` unique | The same variation is updated in place. A second row is impossible. |
+| Website order | The buyer presses pay twice, or the request is retried | `Order(channel, channelOrderNo)` unique | Returns the first order with `created: false`. Example key: `(WEBSITE, WEB-20251214083000-412)`, or the `clientOrderId` from the website. |
+| Shopee or Lazada push | The platform sends the same order again | `Order(channel, externalOrderNo)` unique | Returns the first order. Example keys: `(SHOPEE, SHP-240601ABC)` and `(SHOPEE, 240601ABC)`. |
+| One eSIM | A retry after a timeout | `EsimUnit.idempotencyKey` unique, and the key is stored before the call | Sends the same key again. Example key: `550e8400-e29b-41d4-a716-446655440000`. The provider sees `channelOrderNo` `SHP-240601ABC-1` for unit 1. |
+| Provider webhook | The provider repeats event 1, 4 or 5 | `EsimUnit.status` final state, and `Delivery.unitId` unique | Answers `{"code":"0000","msg":"success"}` and does no work. Example: event 1 for the key `550e8400-...` arrives twice, and one delivery row stays. |
+| Refund | Two admins refund the same eSIM | `EsimUnit.refundId` holds one value | Answers HTTP 409 Conflict. Example: unit 12 already belongs to refund 4. |
+| Listing build | The build runs two times | `Variation(listingId, tier1Value, tier2Value)` unique, and `(listingId, providerProductId)` unique | Updates the same variation in place. Example: listing 13 holds `1GB / 3 Days` one time. |
+
+`channelOrderNo` is **our** order number, not the marketplace number. The prefix names the channel: `WEB-`, `SHP-` or `LZD-`. The marketplace number is `externalOrderNo`: the Shopee `order_sn` or the Lazada `order_id`. The provider sends `channelOrderNo` back, so support can find the order from either side.
 
 #### The order path
 
