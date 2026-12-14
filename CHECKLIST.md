@@ -47,12 +47,11 @@ Where: `src/grouping/engine.ts`, `src/scripts/print-grouping.ts`, `docs/GROUPING
 - [x] Catalogue product, listing, variation in three clear tables.
 - [x] Tier names on the listing, tier values on the variation. No repeated words.
 - [x] `Variation.status` and `discontinuedAt`: delist without a delete.
-- [x] `PriceChange` audit table for every price change.
-- [x] `PriceChange` written by the admin price override.
 - [x] `PlatformVariationMap` for Shopee and Lazada ids.
 - [x] Order, order item and eSIM unit in three levels. The unit carries idempotency, delivery and refund.
 - [x] Cost and exchange rate snapshots on the order and the item.
 - [x] Unique keys for order, provider call, webhook event, SKU and unit number.
+- [x] Price history is not a table. See README 3.4 for the reason.
 - [x] Indexes for the shop page, the webhook path, the retry worker and the report.
 - [x] Diagram and walk-through in the README.
 - [x] Notes on the design choices a reviewer may question.

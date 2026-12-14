@@ -97,7 +97,6 @@ model Variation {
   orderItems      OrderItem[]
   platformMaps    PlatformVariationMap[]
   syncJobs        ChannelSyncJob[]
-  priceChanges    PriceChange[]
 
   @@unique([listingId, tier1Value, tier2Value])
   @@unique([listingId, providerProductId])
@@ -269,20 +268,4 @@ model ChannelSyncJob {
   variation Variation @relation(fields: [variationId], references: [id])
 
   @@index([status, channel])
-}
-
-// Price history. A price change is an event that support and finance need to
-// see, so a new row is added and an old price is never overwritten silently.
-model PriceChange {
-  id               Int      @id @default(autoincrement())
-  variationId      Int
-  oldPriceMyrCents Int
-  newPriceMyrCents Int
-  source           String // ADMIN | RULE
-  reason           String?
-  createdAt        DateTime @default(now())
-
-  variation Variation @relation(fields: [variationId], references: [id])
-
-  @@index([variationId, createdAt])
 }

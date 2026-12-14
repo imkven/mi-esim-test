@@ -165,18 +165,6 @@ export class ListingsService {
       data: { priceMyrCents, priceOverridden: true },
     });
 
-    // Keep the old price. Finance and support must see every change.
-    if (variation.priceMyrCents !== priceMyrCents) {
-      await this.prisma.priceChange.create({
-        data: {
-          variationId,
-          oldPriceMyrCents: variation.priceMyrCents,
-          newPriceMyrCents: priceMyrCents,
-          source: 'ADMIN',
-        },
-      });
-    }
-
     if (variation.listing.channel !== 'WEBSITE') {
       await this.prisma.channelSyncJob.create({
         data: {

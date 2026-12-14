@@ -53,7 +53,6 @@ erDiagram
   EsimUnit ||--o| Delivery : "sent as"
   Refund ||--o{ EsimUnit : "refunds"
   Order ||--o{ Refund : "has"
-  Variation ||--o{ PriceChange : "history"
   Variation ||--o{ ChannelSyncJob : "push"
   Variation ||--o{ PlatformVariationMap : "marketplace id"
 ```
@@ -67,7 +66,6 @@ erDiagram
 | `ProviderProduct` | One catalogue product, `netPriceUsdCents`, `dataTotalGb`, `highSpeedPerDayGb`, `unlimitedPerDay` | The provider product is the buy unit. The order needs its `productCode` and its cost. |
 | `Listing` | One listing on one channel: `countryCode`, `planType`, `title`, `tier1Name`, `tier2Name`, `status` | The listing is the shop page unit. The two tier names belong to the listing, not to each variation. |
 | `Variation` | One SKU: `tier1Value`, `tier2Value`, `priceMyrCents`, `priceOverridden`, `status` | A variation maps to exactly one provider product. A price is per listing, so each channel has its own price. |
-| `PriceChange` | `oldPriceMyrCents`, `newPriceMyrCents`, `source`, `createdAt` | A price change is an event. Support and finance must see it. An old price is never lost. |
 | `PlatformVariationMap` | Shopee item/model id or Lazada sku id to variation | The marketplaces send their own ids. |
 | `Order` | Channel, `channelOrderNo`, `externalOrderNo`, status, `fxUsdMyrE4`, `escrowMyrCents`, `escrowSource` | The exchange rate stays on the order, so an old report never changes. The escrow amount is the revenue on a marketplace. |
 | `OrderItem` | Variation, quantity, `unitPriceMyrCents`, `unitCostUsdCents` | The cost snapshot keeps the profit correct after a catalogue price change. |
@@ -102,7 +100,6 @@ erDiagram
 | `EsimUnit(status)` | A retry worker finds the units that are still `PENDING`. |
 | `EsimUnit(iccid)` and `EsimUnit(providerOrderNo)` | A provider webhook finds its unit by ICCID or by provider order number. |
 | `Refund(orderId)` | The order view loads the refunds of one order. |
-| `PriceChange(variationId, createdAt)` | The price history of one variation. |
 | `ProviderWebhookEvent.eventKey` (unique) | Duplicate check on the webhook path. |
 
 ### 3.4 Choices that a reviewer may ask about
@@ -113,6 +110,7 @@ erDiagram
 - **Why is the price not a single column on the product?** One product sells on three channels with three prices. The price belongs to the variation, and the variation belongs to one channel listing.
 - **Why are there no totals on the listing row?** A stored count or price range drifts from the rows. The API uses an aggregate query. Only the platform limits are copied, because they are a business rule, not a total.
 - **Why is `RefundUnit` not a table?** `EsimUnit.refundId` holds the link, and a unit has at most one refund. A second table would allow two refunds for one eSIM.
+- **Why is there no price history table?** No flow reads it. The price of a past sale is on `OrderItem.unitPriceMyrCents`, and the price of a past push is in `ChannelSyncJob.payload`. An audit table that nothing queries is dead weight, so I left it out. If support needs "who changed this price and when", I would add the table with a read endpoint in the same change.
 
 ## 4. Listing grouping (requirement 1)
 
@@ -217,7 +215,7 @@ The two data plan rows are the same bands as the assignment example, with the sa
 - The provider cost is `netPrice` in USD.
 - The default price is cost × 1.5 at 1 USD = 4.00 MYR.
 - Both values are in `AppConfig`. Environment variables are the fallback.
-- `PATCH /api/variations/:id/price` overrides one variation. The old price goes to `PriceChange`.
+- `PATCH /api/variations/:id/price` overrides one variation.
 - An override on Shopee or Lazada also writes a `ChannelSyncJob`.
 - `POST /api/jobs/price-push` is the worker stub. It marks each job `DONE`.
 
@@ -347,6 +345,20 @@ curl -s localhost:3000/api/orders/1/profit
 ```
 
 The provider webhook needs a valid signature. `test/helpers.ts` shows how to build one.
+
+### If the seed stops with "disk I/O error"
+
+SQLite can fail inside a cloud-synced folder. macOS iCloud can sync `Documents` and `Desktop`.
+Two fixes:
+
+- Move the project to a local folder, for example `~/dev/mi-esim-test`.
+- Or set an absolute path outside the synced folder in `.env`:
+
+```bash
+DATABASE_URL="file:/Users/you/.esim-data/dev.db"
+```
+
+Run `npm run db:push` and `npm run seed` again.
 
 ## 11. Tests
 
