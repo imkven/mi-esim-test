@@ -13,7 +13,7 @@ The result is in [`docs/GROUPING.md`](docs/GROUPING.md) and [`docs/grouping.json
 
 | Path | Content |
 |---|---|
-| `src/grouping/engine.ts` | Tries every legal cut of the grid, then keeps the set with the fewest listings. |
+| `src/grouping/engine.ts` | Cuts the grid into legal blocks. Section 4.2 gives the rule. |
 | `src/domain/channel-rules.ts` | Platform limits: SKUs, tiers, price ratio. |
 | `prisma/schema.prisma` | Data model. Section 3 walks through it. |
 | `src/listings/` | Build the listings, override a price, push a channel price list. |
@@ -129,9 +129,9 @@ The full tables are in [`docs/GROUPING.md`](docs/GROUPING.md). The same data in 
 2. Put the data value on tier 1: `1GB`, `3GB`, `Unlimited`, `100GB`.
 3. Put the day value on tier 2: `1`, `2`, … `30`.
 4. Draw a grid. One cell is one provider product.
-5. A listing is a rectangle of the grid: a data range and a day range.
+5. A listing is a block of the grid: a data range and a day range.
 
-A rectangle is legal when:
+A block is legal when:
 - every cell in it exists,
 - the SKU count is not above the channel cap,
 - the price ratio (highest ÷ lowest) is not above the channel cap.
@@ -140,15 +140,20 @@ The grid is small: 30 days × 4 tiers at most for day passes, 6 days × 7 tiers 
 
 ### 4.2 How the engine chooses the cut
 
-The engine does not guess. It examines every way to cut the grid into legal rectangles, then keeps the best set by three rules, in this order:
+The engine uses four steps. It does not search, and it does not compare plans.
 
-1. Fewest listings.
-2. Fewest listings with less than three variations.
-3. Largest listings (sum of the squared SKU counts).
+1. Cut the data values into bands that fit one day. The engine uses the dearest day, because that day has the widest price range. A cut that holds on the dearest day also holds on the cheaper days.
+2. Start a listing at the first day of the band.
+3. Add the next day while the block stays legal: SKU count within the cap, price ratio within the cap, every cell present.
+4. When the next day would break a rule, close the listing and start the next one after it.
 
-The examination is a dynamic program over all sub-rectangles. One group has at most 4,650 sub-rectangles, so the result is exact and fast: all three channels plan in less than 100 ms.
+One case needs a second pass. A band can pass on one day and fail on another, because the price of an expensive variation grows faster than the price of a cheap one. If one single day is over the cap, the engine cuts the band again at that day and repeats step 2.
 
-Effect: the listing count is the smallest possible for this model. The engine gives no listing with one or two variations when a better shape exists.
+Effect:
+
+- Every listing is legal. `checkPlans()` proves it, and the tests assert it.
+- Every product is in exactly one variation. `checkPlans()` proves it.
+- The number of listings is not the smallest possible. An exhaustive search gives 34 listings for Shopee and 38 for the window rule. The window rule wins, because an operator can read it and any person can check one listing by hand.
 
 ### 4.3 Result
 
@@ -175,20 +180,20 @@ The 7x cap is the hard limit. One short day pass costs 79x less than one long da
 | Listing | Data tier values | Days | SKUs | Price range (MYR) | Ratio |
 |---|---|---|---|---|---|
 | China Daily 1GB-Unlimited/Day / 1-2 Days | 1GB, 2GB, 3GB, Unlimited | 1, 2 | 8 | 6.60 - 38.04 | 5.76x |
-| China Daily 1GB-3GB/Day / 3-10 Days | 1GB, 2GB, 3GB | 3, 4, 5, 6, 7, 8, 9, 10 | 24 | 14.88 - 92.88 | 6.24x |
-| China Daily 1GB-3GB/Day / 12-30 Days | 1GB, 2GB, 3GB | 12, 15, 20, 25, 30 | 15 | 47.04 - 276.00 | 5.87x |
-| China Daily Unlimited/Day / 3-5 Days | Unlimited | 3, 4, 5 | 3 | 54.84 - 91.44 | 1.67x |
-| China Daily Unlimited/Day / 6-30 Days | Unlimited | 6, 7, 8, 9, 10, 12, 15, 20, 25, 30 | 10 | 109.68 - 526.56 | 4.80x |
-| China Data Plan 1GB-5GB / 3-30 Days | 1GB, 3GB, 5GB | 3, 5, 7, 10, 15, 30 | 18 | 7.32 - 31.44 | 4.30x |
-| China Data Plan 10GB-50GB / 3-30 Days | 10GB, 20GB, 30GB, 50GB | 3, 5, 7, 10, 15, 30 | 24 | 43.92 - 230.40 | 5.25x |
+| China Daily 1GB-Unlimited/Day / 3-5 Days | 1GB, 2GB, 3GB, Unlimited | 3, 4, 5 | 12 | 14.88 - 91.44 | 6.15x |
+| China Daily 1GB-Unlimited/Day / 6-9 Days | 1GB, 2GB, 3GB, Unlimited | 6, 7, 8, 9 | 16 | 24.72 - 157.92 | 6.39x |
+| China Daily 1GB-Unlimited/Day / 10-15 Days | 1GB, 2GB, 3GB, Unlimited | 10, 12, 15 | 12 | 39.72 - 263.28 | 6.63x |
+| China Daily 1GB-Unlimited/Day / 20-30 Days | 1GB, 2GB, 3GB, Unlimited | 20, 25, 30 | 12 | 76.80 - 526.56 | 6.86x |
+| China Data Plan 1GB-10GB / 3-10 Days | 1GB, 3GB, 5GB, 10GB | 3, 5, 7, 10 | 16 | 7.32 - 50.40 | 6.89x |
+| China Data Plan 1GB-10GB / 15-30 Days | 1GB, 3GB, 5GB, 10GB | 15, 30 | 8 | 13.20 - 56.28 | 4.26x |
+| China Data Plan 20GB-50GB / 3-30 Days | 20GB, 30GB, 50GB | 3, 5, 7, 10, 15, 30 | 18 | 80.40 - 230.40 | 2.87x |
 
-Each row keeps the 50 SKU cap and the 7x price cap.
+Each row keeps the 50 SKU cap and the 7x price cap. The data plans need three listings, because a 20GB plan costs more than 7 times a 1GB plan on the same day.
 
-### 4.6 Why Shopee needs 34 listings and Lazada needs 11
+### 4.6 Why Shopee needs 38 listings and Lazada needs 11
 
 - Lazada has no price limit, so the only limit is 60 SKUs. China daily fits in one listing with 60 variations.
 - Shopee has a 50 SKU limit and a 7x price limit. The price limit is the stronger of the two. A long day range with all data tiers crosses 7x, so the engine splits the day range.
-- On Shopee, the unlimited tier grows faster than the metered tiers. The engine therefore puts Unlimited in its own listing for the long day ranges.
 - The website has no limits, so it shows 2 listings for each destination: one for the day passes and one for the data plans.
 
 ### 4.7 Decisions and limits of the model
@@ -196,7 +201,7 @@ Each row keeps the 50 SKU cap and the 7x price cap.
 1. A listing holds one country and one plan type.
 2. Data values in a listing are a contiguous price range (`1GB-3GB`). A jump such as `1GB, 3GB` is not used.
 3. Day values are a contiguous range of the day list (`12, 15, 20, 25, 30`). The title shows `12-30 Days` and the table lists every day.
-4. The engine does not trade listing count for a smaller SKU count. It keeps the minimum count, because fewer listings are easier to manage on a marketplace.
+4. The engine does not search for the minimum number of listings. It keeps a rule that is easy to read. Fewer listings are easier to manage, but a rule that an operator cannot follow costs more.
 5. The rules are in `src/domain/channel-rules.ts`. A platform limit is a fact of the platform API, like a base URL, so it lives in code with a type, not in a table.
 6. If a platform changes a limit, change one value in that file and run `npm run listings:build`.
 7. If a platform adds a rule (for example "maximum 3 images for each variation"), add a field to `ChannelRule` and a check in `isLegal`.

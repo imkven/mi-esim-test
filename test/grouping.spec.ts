@@ -121,22 +121,24 @@ describe('grouping for each channel', () => {
     }
   });
 
-  it('matches the published China data plan bands', () => {
+  it('cuts the China data plans at the 7x cap on Shopee', () => {
     const china = plansFor('SHOPEE').filter(
       (plan) => plan.countryCode === 'CN' && plan.planType === 'DATA_PACK',
     );
+
     expect(china.map((plan) => plan.title)).toEqual([
-      'China Data Plan 1GB-5GB / 3-30 Days',
-      'China Data Plan 10GB-50GB / 3-30 Days',
+      'China Data Plan 1GB-10GB / 3-10 Days',
+      'China Data Plan 1GB-10GB / 15-30 Days',
+      'China Data Plan 20GB-50GB / 3-30 Days',
     ]);
-    expect(china.map((plan) => ({ skus: plan.skus, low: plan.minPriceMyrCents, high: plan.maxPriceMyrCents }))).toEqual([
-      { skus: 18, low: 732, high: 3144 },
-      { skus: 24, low: 4392, high: 23040 },
-    ]);
+    expect(china.reduce((sum, plan) => sum + plan.skus, 0)).toBe(42);
+    for (const plan of china) {
+      expect(plan.ratioX100!).toBeLessThanOrEqual(CHANNEL_RULES.SHOPEE.maxPriceRatioX100!);
+    }
   });
 });
 
-describe('grouping search', () => {
+describe('grouping rules', () => {
   const wideRatio: ChannelRule = {
     channel: 'WEBSITE',
     maxTiers: 2,

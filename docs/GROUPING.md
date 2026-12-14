@@ -9,7 +9,7 @@ Source: `src/grouping/engine.ts`. Rules: `src/domain/channel-rules.ts`.
 | Channel | Rules | Listings | Variations | Average SKUs | SKU use | Check |
 |---|---|---|---|---|---|---|
 | Our website | 2 tiers, no SKU cap, no price ratio cap | 10 | 570 | 57.0 | - | PASS |
-| Shopee MY | 2 tiers, 50 SKUs, 7x price ratio | 34 | 570 | 16.8 | 34% | PASS |
+| Shopee MY | 2 tiers, 50 SKUs, 7x price ratio | 38 | 570 | 15.0 | 30% | PASS |
 | Lazada MY | 2 tiers, 60 SKUs, no price ratio cap | 11 | 570 | 51.8 | 86% | PASS |
 
 The simple grouping (one listing for each country and plan type) makes 10 listings. It breaks a rule in 10 of the 10 groups on Shopee.
@@ -80,7 +80,7 @@ Every provider product appears in exactly one variation of this channel. Nothing
 
 Rules: 2 tiers, 50 SKUs, 7x price ratio.
 
-Result: **34 listings**, 570 variations, 16.8 SKUs for each listing, 34% of the SKU cap used.
+Result: **38 listings**, 570 variations, 15.0 SKUs for each listing, 30% of the SKU cap used.
 
 Check: **PASS**
 
@@ -91,59 +91,63 @@ Every provider product appears in exactly one variation of this channel. Nothing
 | Listing | Data tier values | Days | SKUs | SKU use | Price range (MYR) | Ratio |
 |---|---|---|---|---|---|---|
 | China Daily 1GB-Unlimited/Day / 1-2 Days | 1GB, 2GB, 3GB, Unlimited | 1, 2 | 8 | 16% | 6.60 - 38.04 | 5.76x |
-| China Daily 1GB-3GB/Day / 3-10 Days | 1GB, 2GB, 3GB | 3, 4, 5, 6, 7, 8, 9, 10 | 24 | 48% | 14.88 - 92.88 | 6.24x |
-| China Daily 1GB-3GB/Day / 12-30 Days | 1GB, 2GB, 3GB | 12, 15, 20, 25, 30 | 15 | 30% | 47.04 - 276.00 | 5.87x |
-| China Daily Unlimited/Day / 3-5 Days | Unlimited | 3, 4, 5 | 3 | 6% | 54.84 - 91.44 | 1.67x |
-| China Daily Unlimited/Day / 6-30 Days | Unlimited | 6, 7, 8, 9, 10, 12, 15, 20, 25, 30 | 10 | 20% | 109.68 - 526.56 | 4.80x |
-| China Data Plan 1GB-5GB / 3-30 Days | 1GB, 3GB, 5GB | 3, 5, 7, 10, 15, 30 | 18 | 36% | 7.32 - 31.44 | 4.30x |
-| China Data Plan 10GB-50GB / 3-30 Days | 10GB, 20GB, 30GB, 50GB | 3, 5, 7, 10, 15, 30 | 24 | 48% | 43.92 - 230.40 | 5.25x |
+| China Daily 1GB-Unlimited/Day / 3-5 Days | 1GB, 2GB, 3GB, Unlimited | 3, 4, 5 | 12 | 24% | 14.88 - 91.44 | 6.15x |
+| China Daily 1GB-Unlimited/Day / 6-9 Days | 1GB, 2GB, 3GB, Unlimited | 6, 7, 8, 9 | 16 | 32% | 24.72 - 157.92 | 6.39x |
+| China Daily 1GB-Unlimited/Day / 10-15 Days | 1GB, 2GB, 3GB, Unlimited | 10, 12, 15 | 12 | 24% | 39.72 - 263.28 | 6.63x |
+| China Daily 1GB-Unlimited/Day / 20-30 Days | 1GB, 2GB, 3GB, Unlimited | 20, 25, 30 | 12 | 24% | 76.80 - 526.56 | 6.86x |
+| China Data Plan 1GB-10GB / 3-10 Days | 1GB, 3GB, 5GB, 10GB | 3, 5, 7, 10 | 16 | 32% | 7.32 - 50.40 | 6.89x |
+| China Data Plan 1GB-10GB / 15-30 Days | 1GB, 3GB, 5GB, 10GB | 15, 30 | 8 | 16% | 13.20 - 56.28 | 4.26x |
+| China Data Plan 20GB-50GB / 3-30 Days | 20GB, 30GB, 50GB | 3, 5, 7, 10, 15, 30 | 18 | 36% | 80.40 - 230.40 | 2.87x |
 
 ### Hong Kong & Macau
 
 | Listing | Data tier values | Days | SKUs | SKU use | Price range (MYR) | Ratio |
 |---|---|---|---|---|---|---|
 | Hong Kong & Macau Daily 1GB-100GB/Day / 1-3 Days | 1GB, 2GB, 3GB, 100GB | 1, 2, 3 | 12 | 24% | 6.72 - 40.32 | 6.00x |
-| Hong Kong & Macau Daily 1GB-100GB/Day / 4-7 Days | 1GB, 2GB, 3GB, 100GB | 4, 5, 6, 7 | 16 | 32% | 14.88 - 89.76 | 6.03x |
-| Hong Kong & Macau Daily 1GB-2GB/Day / 8-30 Days | 1GB, 2GB | 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30 | 46 | 92% | 25.68 - 162.96 | 6.35x |
-| Hong Kong & Macau Daily 3GB-100GB/Day / 8-30 Days | 3GB, 100GB | 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30 | 46 | 92% | 62.04 - 372.36 | 6.00x |
-| Hong Kong & Macau Data Plan 1GB-5GB / 3-30 Days | 1GB, 3GB, 5GB | 3, 5, 7, 10, 15, 30 | 18 | 36% | 5.16 - 26.88 | 5.21x |
-| Hong Kong & Macau Data Plan 10GB-50GB / 3-30 Days | 10GB, 20GB, 30GB, 50GB | 3, 5, 7, 10, 15, 30 | 24 | 48% | 30.00 - 165.48 | 5.52x |
+| Hong Kong & Macau Daily 1GB-100GB/Day / 4-8 Days | 1GB, 2GB, 3GB, 100GB | 4, 5, 6, 7, 8 | 20 | 40% | 14.88 - 102.60 | 6.90x |
+| Hong Kong & Macau Daily 1GB-100GB/Day / 9-16 Days | 1GB, 2GB, 3GB, 100GB | 9, 10, 11, 12, 13, 14, 15, 16 | 32 | 64% | 28.92 - 199.44 | 6.90x |
+| Hong Kong & Macau Daily 1GB-100GB/Day / 17-28 Days | 1GB, 2GB, 3GB, 100GB | 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28 | 48 | 96% | 52.80 - 347.52 | 6.58x |
+| Hong Kong & Macau Daily 1GB-100GB/Day / 29-30 Days | 1GB, 2GB, 3GB, 100GB | 29, 30 | 8 | 16% | 90.00 - 372.36 | 4.14x |
+| Hong Kong & Macau Data Plan 1GB-10GB / 3-10 Days | 1GB, 3GB, 5GB, 10GB | 3, 5, 7, 10 | 16 | 32% | 5.16 - 35.16 | 6.81x |
+| Hong Kong & Macau Data Plan 1GB-10GB / 15-30 Days | 1GB, 3GB, 5GB, 10GB | 15, 30 | 8 | 16% | 7.20 - 41.40 | 5.75x |
+| Hong Kong & Macau Data Plan 20GB-50GB / 3-30 Days | 20GB, 30GB, 50GB | 3, 5, 7, 10, 15, 30 | 18 | 36% | 59.52 - 165.48 | 2.78x |
 
 ### Singapore
 
 | Listing | Data tier values | Days | SKUs | SKU use | Price range (MYR) | Ratio |
 |---|---|---|---|---|---|---|
-| Singapore Daily 1GB/Day / 1-3 Days | 1GB | 1, 2, 3 | 3 | 6% | 4.68 - 11.76 | 2.51x |
-| Singapore Daily 2GB-Unlimited/Day / 1 Day | 2GB, 3GB, Unlimited | 1 | 3 | 6% | 8.88 - 16.20 | 1.82x |
-| Singapore Daily 2GB-Unlimited/Day / 2-8 Days | 2GB, 3GB, Unlimited | 2, 3, 4, 5, 6, 7, 8 | 21 | 42% | 14.76 - 98.28 | 6.66x |
-| Singapore Daily 1GB/Day / 4-30 Days | 1GB | 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30 | 12 | 24% | 15.36 - 100.20 | 6.52x |
-| Singapore Daily 2GB-Unlimited/Day / 9-30 Days | 2GB, 3GB, Unlimited | 9, 10, 12, 15, 20, 25, 30 | 21 | 42% | 53.04 - 368.52 | 6.95x |
-| Singapore Data Plan 1GB-5GB / 3-30 Days | 1GB, 3GB, 5GB | 3, 5, 7, 10, 15, 30 | 18 | 36% | 8.88 - 27.00 | 3.04x |
-| Singapore Data Plan 10GB-50GB / 3-30 Days | 10GB, 20GB, 30GB, 50GB | 3, 5, 7, 10, 15, 30 | 24 | 48% | 30.96 - 176.88 | 5.71x |
+| Singapore Daily 1GB-Unlimited/Day / 1-2 Days | 1GB, 2GB, 3GB, Unlimited | 1, 2 | 8 | 16% | 4.68 - 27.48 | 5.87x |
+| Singapore Daily 1GB-Unlimited/Day / 3-6 Days | 1GB, 2GB, 3GB, Unlimited | 3, 4, 5, 6 | 16 | 32% | 11.76 - 73.68 | 6.27x |
+| Singapore Daily 1GB-Unlimited/Day / 7-12 Days | 1GB, 2GB, 3GB, Unlimited | 7, 8, 9, 10, 12 | 20 | 40% | 23.40 - 147.36 | 6.30x |
+| Singapore Daily 1GB-Unlimited/Day / 15-25 Days | 1GB, 2GB, 3GB, Unlimited | 15, 20, 25 | 12 | 24% | 50.16 - 307.08 | 6.12x |
+| Singapore Daily 1GB-Unlimited/Day / 30 Days | 1GB, 2GB, 3GB, Unlimited | 30 | 4 | 8% | 100.20 - 368.52 | 3.68x |
+| Singapore Data Plan 1GB-10GB / 3-30 Days | 1GB, 3GB, 5GB, 10GB | 3, 5, 7, 10, 15, 30 | 24 | 48% | 8.88 - 44.28 | 4.99x |
+| Singapore Data Plan 20GB-50GB / 3-30 Days | 20GB, 30GB, 50GB | 3, 5, 7, 10, 15, 30 | 18 | 36% | 58.92 - 176.88 | 3.00x |
 
 ### Thailand
 
 | Listing | Data tier values | Days | SKUs | SKU use | Price range (MYR) | Ratio |
 |---|---|---|---|---|---|---|
-| Thailand Daily 1GB/Day / 1-3 Days | 1GB | 1, 2, 3 | 3 | 6% | 4.68 - 11.76 | 2.51x |
-| Thailand Daily 2GB-Unlimited/Day / 1 Day | 2GB, 3GB, Unlimited | 1 | 3 | 6% | 8.88 - 16.20 | 1.82x |
-| Thailand Daily 2GB-Unlimited/Day / 2-8 Days | 2GB, 3GB, Unlimited | 2, 3, 4, 5, 6, 7, 8 | 21 | 42% | 14.76 - 98.28 | 6.66x |
-| Thailand Daily 1GB/Day / 4-30 Days | 1GB | 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30 | 12 | 24% | 15.36 - 100.20 | 6.52x |
-| Thailand Daily 2GB-Unlimited/Day / 9-30 Days | 2GB, 3GB, Unlimited | 9, 10, 12, 15, 20, 25, 30 | 21 | 42% | 53.04 - 368.52 | 6.95x |
-| Thailand Data Plan 1GB-5GB / 3-30 Days | 1GB, 3GB, 5GB | 3, 5, 7, 10, 15, 30 | 18 | 36% | 8.88 - 27.00 | 3.04x |
-| Thailand Data Plan 10GB-50GB / 3-30 Days | 10GB, 20GB, 30GB, 50GB | 3, 5, 7, 10, 15, 30 | 24 | 48% | 30.96 - 176.88 | 5.71x |
+| Thailand Daily 1GB-Unlimited/Day / 1-2 Days | 1GB, 2GB, 3GB, Unlimited | 1, 2 | 8 | 16% | 4.68 - 27.48 | 5.87x |
+| Thailand Daily 1GB-Unlimited/Day / 3-6 Days | 1GB, 2GB, 3GB, Unlimited | 3, 4, 5, 6 | 16 | 32% | 11.76 - 73.68 | 6.27x |
+| Thailand Daily 1GB-Unlimited/Day / 7-12 Days | 1GB, 2GB, 3GB, Unlimited | 7, 8, 9, 10, 12 | 20 | 40% | 23.40 - 147.36 | 6.30x |
+| Thailand Daily 1GB-Unlimited/Day / 15-25 Days | 1GB, 2GB, 3GB, Unlimited | 15, 20, 25 | 12 | 24% | 50.16 - 307.08 | 6.12x |
+| Thailand Daily 1GB-Unlimited/Day / 30 Days | 1GB, 2GB, 3GB, Unlimited | 30 | 4 | 8% | 100.20 - 368.52 | 3.68x |
+| Thailand Data Plan 1GB-10GB / 3-30 Days | 1GB, 3GB, 5GB, 10GB | 3, 5, 7, 10, 15, 30 | 24 | 48% | 8.88 - 44.28 | 4.99x |
+| Thailand Data Plan 20GB-50GB / 3-30 Days | 20GB, 30GB, 50GB | 3, 5, 7, 10, 15, 30 | 18 | 36% | 58.92 - 176.88 | 3.00x |
 
 ### Vietnam
 
 | Listing | Data tier values | Days | SKUs | SKU use | Price range (MYR) | Ratio |
 |---|---|---|---|---|---|---|
-| Vietnam Daily 1GB/Day / 1-3 Days | 1GB | 1, 2, 3 | 3 | 6% | 7.20 - 16.20 | 2.25x |
-| Vietnam Daily 2GB-Unlimited/Day / 1-2 Days | 2GB, 3GB, Unlimited | 1, 2 | 6 | 12% | 10.56 - 50.04 | 4.74x |
-| Vietnam Daily 1GB/Day / 4-30 Days | 1GB | 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30 | 12 | 24% | 19.68 - 125.04 | 6.35x |
-| Vietnam Daily 2GB-Unlimited/Day / 3-10 Days | 2GB, 3GB, Unlimited | 3, 4, 5, 6, 7, 8, 9, 10 | 24 | 48% | 24.96 - 170.52 | 6.83x |
-| Vietnam Daily 2GB-Unlimited/Day / 12-30 Days | 2GB, 3GB, Unlimited | 12, 15, 20, 25, 30 | 15 | 30% | 91.80 - 482.04 | 5.25x |
-| Vietnam Data Plan 1GB-5GB / 3-30 Days | 1GB, 3GB, 5GB | 3, 5, 7, 10, 15, 30 | 18 | 36% | 7.56 - 37.92 | 5.02x |
-| Vietnam Data Plan 10GB-50GB / 3-30 Days | 10GB, 20GB, 30GB, 50GB | 3, 5, 7, 10, 15, 30 | 24 | 48% | 43.92 - 246.36 | 5.61x |
+| Vietnam Daily 1GB-Unlimited/Day / 1-2 Days | 1GB, 2GB, 3GB, Unlimited | 1, 2 | 8 | 16% | 7.20 - 50.04 | 6.95x |
+| Vietnam Daily 1GB-Unlimited/Day / 3-6 Days | 1GB, 2GB, 3GB, Unlimited | 3, 4, 5, 6 | 16 | 32% | 16.20 - 104.64 | 6.46x |
+| Vietnam Daily 1GB-Unlimited/Day / 7-12 Days | 1GB, 2GB, 3GB, Unlimited | 7, 8, 9, 10, 12 | 20 | 40% | 32.40 - 195.48 | 6.03x |
+| Vietnam Daily 1GB-Unlimited/Day / 15-25 Days | 1GB, 2GB, 3GB, Unlimited | 15, 20, 25 | 12 | 24% | 64.80 - 401.64 | 6.20x |
+| Vietnam Daily 1GB-Unlimited/Day / 30 Days | 1GB, 2GB, 3GB, Unlimited | 30 | 4 | 8% | 125.04 - 482.04 | 3.86x |
+| Vietnam Data Plan 1GB-10GB / 3-7 Days | 1GB, 3GB, 5GB, 10GB | 3, 5, 7 | 12 | 24% | 7.56 - 52.32 | 6.92x |
+| Vietnam Data Plan 1GB-10GB / 10-30 Days | 1GB, 3GB, 5GB, 10GB | 10, 15, 30 | 12 | 24% | 9.84 - 62.88 | 6.39x |
+| Vietnam Data Plan 20GB-50GB / 3-30 Days | 20GB, 30GB, 50GB | 3, 5, 7, 10, 15, 30 | 18 | 36% | 87.12 - 246.36 | 2.83x |
 
 ## Lazada MY
 

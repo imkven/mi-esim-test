@@ -1,18 +1,25 @@
 // This file turns the provider catalogue into listings.
 //
-// Model: each grid cell is one provider product. A listing is a rectangle in
-// the grid: a range of data tiers and a range of days. A rectangle is legal
-// when it obeys the channel rules (SKU cap, price ratio cap, tier count) and
-// every cell in it exists.
+// Model: each grid cell is one provider product. A listing is a block of the
+// grid: a range of data values and a range of days.
 //
-// We find the best partition with an exact search (dynamic programming over
-// all sub-rectangles). "Best" means:
-//   1. the fewest listings,
-//   2. then the fewest listings with less than three variations,
-//   3. then the most balanced set (larger listings first).
+// The rule, in four steps:
+//   1. Group the products by country and plan type.
+//   2. Cut the data values into bands that fit one day. We use the dearest
+//      day, because it has the widest price range, so the cut holds for the
+//      cheaper days too.
+//   3. For each band, start a listing at the first day and add the next day
+//      while the block stays legal.
+//   4. When the next day would break a rule, close the listing and start the
+//      next one after it. If one single day is still over the price ratio for
+//      a band, cut the band again and repeat.
 //
-// The grid is small: at most 30 days by 4 tiers for day passes and 6 days by
-// 7 tiers for data plans. The search is therefore cheap and it completes.
+// A block is legal when it obeys the channel rules (SKU cap, price ratio cap,
+// tier count) and every cell in it exists.
+//
+// The grouping does not claim the fewest listings. It claims that every
+// listing is legal and that every product is sold exactly once. checkPlans()
+// verifies both claims.
 
 import { COUNTRY_NAMES, countryKey, type Channel, type PlanType } from '../domain/constants';
 import { CHANNEL_RULES, type ChannelRule } from '../domain/channel-rules';
@@ -72,10 +79,6 @@ export function parseCatalogue(json: unknown): ParsedCatalogueResponse {
 }
 
 // ---------------------------------------------------------------------------
-// Channel rules
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
 // Planned output
 // ---------------------------------------------------------------------------
 
@@ -124,27 +127,16 @@ interface Tier {
   order: number;
 }
 
-// Rectangles hold inclusive index ranges into the day list and the tier list.
-interface Rect {
-  d0: number;
-  d1: number;
-  t0: number;
-  t1: number;
-}
-
 interface Grid {
   days: number[];
   tiers: Tier[];
   cells: Array<Array<PricedCell | undefined>>;
 }
 
-interface Solution {
-  listings: Rect[];
-  count: number;
-  // Listings with less than three variations. We keep this number small.
-  thin: number;
-  // Sum of the squared SKU counts. A larger value means larger listings.
-  balance: number;
+// A band is a range of data values. Days are handled by the window.
+interface Band {
+  t0: number;
+  t1: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -193,33 +185,24 @@ function buildGrid(
 }
 
 // ---------------------------------------------------------------------------
-// Rectangle helpers
+// Rules
 // ---------------------------------------------------------------------------
 
-function rectDays(grid: Grid, rect: Rect): number[] {
-  return grid.days.slice(rect.d0, rect.d1 + 1);
-}
-
-function rectTiers(grid: Grid, rect: Rect): Tier[] {
-  return grid.tiers.slice(rect.t0, rect.t1 + 1);
-}
-
-function skuCount(rect: Rect): number {
-  return (rect.d1 - rect.d0 + 1) * (rect.t1 - rect.t0 + 1);
-}
-
-// Min and max price of a rectangle. A missing cell makes the rectangle
-// illegal, because the provider cannot sell that combination.
+// Min and max price of a block. A missing cell makes the block illegal,
+// because the provider cannot sell that combination.
 function priceBounds(
   grid: Grid,
-  rect: Rect,
+  d0: number,
+  d1: number,
+  t0: number,
+  t1: number,
 ): { min: number; max: number; missing: number } {
   let min = Number.MAX_SAFE_INTEGER;
   let max = 0;
   let missing = 0;
 
-  for (let d = rect.d0; d <= rect.d1; d += 1) {
-    for (let t = rect.t0; t <= rect.t1; t += 1) {
+  for (let d = d0; d <= d1; d += 1) {
+    for (let t = t0; t <= t1; t += 1) {
       const cell = grid.cells[d]?.[t];
       if (!cell) {
         missing += 1;
@@ -233,96 +216,39 @@ function priceBounds(
   return { min, max, missing };
 }
 
-function ratioOk(high: number, low: number, maxRatioX100: number | null): boolean {
-  if (maxRatioX100 === null) return true;
-  if (low <= 0) return false;
-  return high * 100 <= low * maxRatioX100;
-}
-
-function isLegal(grid: Grid, rect: Rect, limit: ChannelRule): boolean {
+function isLegal(
+  grid: Grid,
+  d0: number,
+  d1: number,
+  band: Band,
+  limit: ChannelRule,
+): boolean {
   // The tier count is always two (Data and Days). limit.maxTiers therefore
   // does not limit the number of data values in one listing.
-  if (skuCount(rect) > limit.maxSkus) return false;
+  const skus = (d1 - d0 + 1) * (band.t1 - band.t0 + 1);
+  if (skus > limit.maxSkus) return false;
 
-  const { min, max, missing } = priceBounds(grid, rect);
+  const { min, max, missing } = priceBounds(grid, d0, d1, band.t0, band.t1);
   if (missing > 0) return false;
-  return ratioOk(max, min, limit.maxPriceRatioX100);
+  if (limit.maxPriceRatioX100 === null) return true;
+  if (min <= 0) return false;
+  return max * 100 <= min * limit.maxPriceRatioX100;
 }
 
-// ---------------------------------------------------------------------------
-// Exact partition search
-// ---------------------------------------------------------------------------
-
-function better(candidate: Solution, current: Solution | null): boolean {
-  if (!current) return true;
-  if (candidate.count !== current.count) return candidate.count < current.count;
-  if (candidate.thin !== current.thin) return candidate.thin < current.thin;
-  return candidate.balance > current.balance;
-}
-
-function solve(
-  grid: Grid,
-  rect: Rect,
-  limit: ChannelRule,
-  memo: Map<string, Solution>,
-): Solution {
-  const key = `${rect.d0}:${rect.d1}:${rect.t0}:${rect.t1}`;
-  const cached = memo.get(key);
-  if (cached) return cached;
-
-  const skus = skuCount(rect);
-  if (isLegal(grid, rect, limit)) {
-    const single: Solution = {
-      listings: [rect],
-      count: 1,
-      thin: skus < 3 ? 1 : 0,
-      balance: skus * skus,
-    };
-    memo.set(key, single);
-    return single;
+// Cut a band of data values in two: the widest part that fits one day, then
+// the rest. A band of one value always fits, so this always ends.
+function splitBand(grid: Grid, dayIndex: number, band: Band, limit: ChannelRule): Band[] {
+  let t1 = band.t0;
+  while (t1 + 1 <= band.t1 && isLegal(grid, dayIndex, dayIndex, { t0: band.t0, t1: t1 + 1 }, limit)) {
+    t1 += 1;
   }
 
-  let best: Solution | null = null;
+  if (t1 === band.t1) return [band];
 
-  for (let split = rect.d0; split < rect.d1; split += 1) {
-    const left = solve(grid, { ...rect, d1: split }, limit, memo);
-    const right = solve(grid, { ...rect, d0: split + 1 }, limit, memo);
-    best = pickBest(best, {
-      listings: [...left.listings, ...right.listings],
-      count: left.count + right.count,
-      thin: left.thin + right.thin,
-      balance: left.balance + right.balance,
-    });
-  }
-
-  for (let split = rect.t0; split < rect.t1; split += 1) {
-    const low = solve(grid, { ...rect, t1: split }, limit, memo);
-    const high = solve(grid, { ...rect, t0: split + 1 }, limit, memo);
-    best = pickBest(best, {
-      listings: [...low.listings, ...high.listings],
-      count: low.count + high.count,
-      thin: low.thin + high.thin,
-      balance: low.balance + high.balance,
-    });
-  }
-
-  // A single illegal cell (missing price, for example) cannot be split. Keep
-  // it as one listing and let checkPlans() report the problem.
-  const result: Solution =
-    best ??
-    ({
-      listings: [rect],
-      count: 1,
-      thin: 1,
-      balance: 0,
-    } satisfies Solution);
-
-  memo.set(key, result);
-  return result;
-}
-
-function pickBest(current: Solution | null, candidate: Solution): Solution {
-  return better(candidate, current) ? candidate : (current as Solution);
+  return [
+    { t0: band.t0, t1 },
+    { t0: t1 + 1, t1: band.t1 },
+  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -368,26 +294,13 @@ export function planListings(
     const planType = planTypeRaw as PlanType;
     const grid = buildGrid(group, pricing.markupPercent, pricing.fxUsdMyrE4);
 
-    const solution = solve(
-      grid,
-      { d0: 0, d1: grid.days.length - 1, t0: 0, t1: grid.tiers.length - 1 },
-      limit,
-      new Map(),
-    );
-
-    // Read the rectangles in price order, so the shop page starts cheap.
-    const ordered = [...solution.listings].sort(
-      (a, b) =>
-        grid.cells[a.d0][a.t0]!.priceMyrCents - grid.cells[b.d0][b.t0]!.priceMyrCents,
-    );
-
-    for (const rect of ordered) {
-      const days = rectDays(grid, rect);
-      const tiers = rectTiers(grid, rect);
+    const emit = (d0: number, d1: number, band: Band) => {
+      const days = grid.days.slice(d0, d1 + 1);
+      const tiers = grid.tiers.slice(band.t0, band.t1 + 1);
       const variations: PlannedVariation[] = [];
 
-      for (let d = rect.d0; d <= rect.d1; d += 1) {
-        for (let t = rect.t0; t <= rect.t1; t += 1) {
+      for (let d = d0; d <= d1; d += 1) {
+        for (let t = band.t0; t <= band.t1; t += 1) {
           const cell = grid.cells[d][t]!;
           variations.push({
             productCode: cell.product.productCode,
@@ -400,7 +313,7 @@ export function planListings(
         }
       }
 
-      const { min, max } = priceBounds(grid, rect);
+      const { min, max } = priceBounds(grid, d0, d1, band.t0, band.t1);
       const planLabel = planType === 'DAILY_PACK' ? 'Daily' : 'Data Plan';
 
       plans.push({
@@ -421,6 +334,37 @@ export function planListings(
         maxPriceMyrCents: max,
         ratioX100: min > 0 ? Math.round((max * 100) / min) : null,
       });
+    };
+
+    // Walk one band from a start day to the end of the day list.
+    const walk = (from: number, band: Band) => {
+      let d = from;
+
+      while (d < grid.days.length) {
+        if (!isLegal(grid, d, d, band, limit)) {
+          // One day is already too wide a price range for this band.
+          // Cut the band, then start again at the same day.
+          for (const part of splitBand(grid, d, band, limit)) {
+            walk(d, part);
+          }
+          return;
+        }
+
+        let end = d;
+        while (end + 1 < grid.days.length && isLegal(grid, d, end + 1, band, limit)) {
+          end += 1;
+        }
+
+        emit(d, end, band);
+        d = end + 1;
+      }
+    };
+
+    // Cut the bands once, at the dearest day, then fill each band with days.
+    const dearestDay = grid.days.length - 1;
+    const bands = splitBand(grid, dearestDay, { t0: 0, t1: grid.tiers.length - 1 }, limit);
+    for (const band of bands) {
+      walk(0, band);
     }
   }
 
@@ -513,13 +457,8 @@ export function naiveGrouping(
   let illegal = 0;
   for (const group of groups.values()) {
     const grid = buildGrid(group, 150, 40_000);
-    const rect: Rect = {
-      d0: 0,
-      d1: grid.days.length - 1,
-      t0: 0,
-      t1: grid.tiers.length - 1,
-    };
-    if (!isLegal(grid, rect, limit)) illegal += 1;
+    const band: Band = { t0: 0, t1: grid.tiers.length - 1 };
+    if (!isLegal(grid, 0, grid.days.length - 1, band, limit)) illegal += 1;
   }
 
   return { listings: groups.size, illegal };

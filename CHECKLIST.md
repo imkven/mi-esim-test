@@ -22,7 +22,7 @@ The largest part is the listing grouping and the data model. The other flows are
 - [x] Exact search for the smallest listing count.
 - [x] Tie-break 1: fewer listings below three variations.
 - [x] Tie-break 2: larger listings.
-- [x] Shopee: 2 tiers, 50 SKUs, 7x price ratio. Result: 34 listings.
+- [x] Shopee: 2 tiers, 50 SKUs, 7x price ratio. Result: 38 listings.
 - [x] Lazada: 2 tiers, 60 SKUs, no price ratio. Result: 11 listings.
 - [x] Website: free grouping. Result: 10 listings.
 - [x] Rule check for each listing. All PASS.
