@@ -458,7 +458,7 @@ The suite has 26 tests in 3 files. Jest uses a separate database file, `prisma/t
 
 ## 12. Assumptions
 
-1. The pack JSON has no `cardType` field. The code reads the card family from `productCode` and takes the last known token.
+1. The pack JSON has no `cardType` field, so the code does not invent one. When a flow needs the card family (usage or terminate), read it from `POST /eSIMApi/v2/products/detail` and store it then.
 2. The pack JSON has no `periodType`, `limitSpeed` or `mccList`. All 570 products use `AUTO_ACTIVATE`, so no start date is needed.
 3. A Hong Kong or Macau day pass with `100GB` in the code means 100GB for each day, then reduced speed. It is not a true unlimited plan.
 4. The website has no channel escrow, so its revenue is the checkout total.

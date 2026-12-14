@@ -33,7 +33,6 @@ model ProviderProduct {
   dataTotalGb        Int?
   highSpeedPerDayGb  Int? // day pass: high speed GB for each day (null = unlimited)
   unlimitedPerDay    Boolean   @default(false)
-  cardType           String?
   activeType         String // AUTO_ACTIVATE | ACTIVATE_ON_ORDER
   ruleDesc           String
   netPriceUsdCents   Int // provider cost, USD cents

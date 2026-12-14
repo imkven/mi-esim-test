@@ -28,7 +28,6 @@ export interface ProviderProductRow {
   dataTotalGb: number | null;
   highSpeedPerDayGb: number | null;
   unlimitedPerDay: boolean;
-  cardType: string | null;
   activeType: string;
   ruleDesc: string;
   netPriceUsdCents: number;
@@ -38,16 +37,6 @@ export interface ProviderProductRow {
 export interface ParsedCatalogueResponse {
   total: number;
   products: ProviderProductRow[];
-}
-
-const KNOWN_CARD_TYPES = ['K7', 'ab2', 'MQ'];
-
-// The provider response in this pack has no cardType field. The product code
-// contains the card family. We take the last token that matches a known type.
-export function cardTypeFromCode(productCode: string): string | null {
-  const tokens = productCode.split('-');
-  const matches = tokens.filter((token) => KNOWN_CARD_TYPES.includes(token));
-  return matches.length > 0 ? matches[matches.length - 1] : null;
 }
 
 export function parseCatalogue(json: unknown): ParsedCatalogueResponse {
@@ -72,7 +61,6 @@ export function parseCatalogue(json: unknown): ParsedCatalogueResponse {
       dataTotalGb: dataLimited && item.dataTotal !== undefined ? Number(item.dataTotal) : null,
       highSpeedPerDayGb: dataLimited ? null : highSpeedGb,
       unlimitedPerDay: !dataLimited && highSpeed === null,
-      cardType: cardTypeFromCode(productCode),
       activeType: String(item.activeType ?? 'AUTO_ACTIVATE'),
       ruleDesc: String(item.ruleDesc ?? ''),
       netPriceUsdCents: Math.round(Number(item.netPrice) * 100),

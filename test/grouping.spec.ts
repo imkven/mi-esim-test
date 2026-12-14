@@ -42,7 +42,6 @@ function syntheticGrid(
         dataTotalGb: planType === 'DATA_PACK' ? tier : null,
         highSpeedPerDayGb: planType === 'DAILY_PACK' ? tier : null,
         unlimitedPerDay: false,
-        cardType: null,
         activeType: 'AUTO_ACTIVATE',
         ruleDesc: 'synthetic',
         netPriceUsdCents: costOf(day, tier),

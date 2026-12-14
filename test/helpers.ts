@@ -51,7 +51,6 @@ export async function seedFixture(prisma: PrismaService): Promise<Fixture> {
     dataLimited: true,
     highSpeedPerDayGb: null,
     unlimitedPerDay: false,
-    cardType: 'K7',
     activeType: 'AUTO_ACTIVATE',
     ruleDesc: 'test data plan',
   };
