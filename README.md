@@ -68,18 +68,33 @@ erDiagram
 | `Delivery` | Stub delivery row for each unit, `revokedAt` | A refund revokes the delivery. A revoked row cannot send again. |
 | `Refund` | `buyerAmountMyrCents`, `providerCreditUsdCents` (nullable, 0 allowed), status | The two refund amounts stay separate, as the assignment requires. |
 
-### 3.2 Rules that the schema enforces
+### 3.2 Why a double order cannot happen
 
-1. `EsimUnit.idempotencyKey` is unique. The key exists before the provider call, so a retry cannot buy a second eSIM.
-2. `EsimUnit.idempotencyKey` is unique, and the same key is reused on a retry. The stub provider keeps its own ledger in memory, because the real provider owns that state.
-3. `Order(channel, channelOrderNo)` is unique. A repeated marketplace push is one order.
-4. `Order(channel, externalOrderNo)` is unique. Shopee and Lazada retries are safe.
-5. `Delivery.unitId` is unique. A duplicate webhook cannot send the eSIM twice.
-6. `Variation(listingId, tier1Value, tier2Value)` is unique. A listing cannot hold the same SKU twice.
-7. `Variation(listingId, providerProductId)` is unique. One listing sells one product one time.
-8. `EsimUnit(orderItemId, unitIndex)` is unique. Unit numbering is stable.
-9. `Delivery.unitId` is unique. One delivery for each eSIM.
-10. `EsimUnit.refundId` has one value. A second refund for the same eSIM is rejected with HTTP 409.
+The design follows one rule: **write the key before you act, and let the database refuse the second row.** Application code can forget a check. A unique constraint cannot.
+
+| Boundary | What can arrive twice | The database rule | The second attempt gets |
+|---|---|---|---|
+| Website order | The buyer presses pay twice, or the request is retried | `Order(channel, channelOrderNo)` unique | The first order, with `created: false`. No new unit and no provider call. |
+| Shopee or Lazada push | The platform sends the same order again | `Order(channel, externalOrderNo)` unique | The first order. No new unit. |
+| One eSIM | A retry after a timeout | `EsimUnit.idempotencyKey` unique, and the key is stored before the call | The same key goes out again. The provider answers with the first order number. |
+| Provider webhook | The provider repeats event 1, 4 or 5 | `EsimUnit.status` final state, and `Delivery.unitId` unique | `{"code":"0000","msg":"success"}` and no work. One delivery row stays. |
+| Refund | Two admins refund the same eSIM | `EsimUnit.refundId` holds one value | HTTP 409 Conflict. |
+| Listing build | The build runs two times | `Variation(listingId, tier1Value, tier2Value)` unique, and `Variation(listingId, providerProductId)` unique | The same variation is updated in place. A second row is impossible. |
+
+#### The order path
+
+1. `placeOrder` writes the order and one `EsimUnit` for each eSIM in one transaction. `quantity: 3` gives three units.
+2. The transaction commits. The provider calls start after the commit.
+3. Each call sends `EsimUnit.idempotencyKey`. A timeout keeps the unit `PENDING`, and the retry sends the same key.
+4. The webhook finds the unit by that key. A unit in a final state ignores the event.
+
+A double order needs two different `channelOrderNo` values. A double eSIM needs two different units. A retry can create neither.
+
+#### What the database does not cover, and the code does
+
+- **Refund:** one column cannot say "no second refund", so the service reads `refundId` and answers 409. A unique index on `EsimUnit.orderItemId` would be wrong, because one item can hold several eSIMs.
+- **Race on the order insert:** two requests at the same moment both miss the read, then the unique constraint rejects one. The answer is 409, and a retry returns the first order. The database never holds two orders for one key.
+- **Provider call:** it is safe only because the key is stored before the call. If a call could start before the commit, a crash would lose the key and a retry would buy a second eSIM.
 
 ### 3.3 Indexes and why they exist
 
