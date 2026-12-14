@@ -4,13 +4,14 @@ import {
   ArrayMinSize,
   IsArray,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
   Length,
   Min,
 } from 'class-validator';
-import { REFUND_SOURCE, type Channel } from '../domain/constants';
+import { CHANNELS, REFUND_SOURCE, type Channel } from '../domain/constants';
 import { RefundsService } from './refunds.service';
 
 export class RequestRefundDto {
@@ -21,7 +22,7 @@ export class RequestRefundDto {
   orderId?: number;
 
   @IsOptional()
-  @IsEnum(['WEBSITE', 'SHOPEE', 'LAZADA'])
+  @IsIn(CHANNELS)
   channel?: Channel;
 
   @IsOptional()
@@ -72,7 +73,7 @@ class ListRefundsQuery {
   orderId?: number;
 
   @IsOptional()
-  @IsEnum(['WEBSITE', 'SHOPEE', 'LAZADA'])
+  @IsIn(CHANNELS)
   channel?: Channel;
 }
 

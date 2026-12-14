@@ -1,12 +1,12 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
-import { IsEnum, IsInt, Min } from 'class-validator';
+import { IsIn, IsInt, Min } from 'class-validator';
 import { Type } from 'class-transformer';
-import type { Channel } from '../domain/constants';
+import { CHANNELS, type Channel } from '../domain/constants';
 import { ListingsService } from './listings.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 class ListListingsQuery {
-  @IsEnum(['WEBSITE', 'SHOPEE', 'LAZADA'])
+  @IsIn(CHANNELS)
   channel: Channel = 'WEBSITE';
 }
 

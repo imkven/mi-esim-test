@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CHANNEL_RULES, type ChannelRule } from '../src/domain/channel-rules';
-import type { Channel } from '../src/domain/constants';
+import { CHANNELS, type Channel } from '../src/domain/constants';
 import {
   checkPlans,
   naiveGrouping,
@@ -16,7 +16,6 @@ const catalogue = parseCatalogue(
 );
 const pricing = { markupPercent: 150, fxUsdMyrE4: 40000 };
 const products = catalogue.products;
-const CHANNELS: Channel[] = ['WEBSITE', 'SHOPEE', 'LAZADA'];
 
 const plansFor = (channel: Channel, limit?: ChannelRule) =>
   planListings(products, channel, pricing, limit);
