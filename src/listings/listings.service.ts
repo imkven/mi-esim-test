@@ -129,9 +129,6 @@ export class ListingsService {
     const variationIds = variations.map((variation) => variation.id);
 
     await this.prisma.channelSyncJob.deleteMany({ where: { variationId: { in: variationIds } } });
-    await this.prisma.platformVariationMap.deleteMany({
-      where: { variationId: { in: variationIds } },
-    });
     await this.prisma.variation.deleteMany({ where: { id: { in: variationIds } } });
 
     const result = await this.prisma.listing.deleteMany({ where: { id: { in: listingIds } } });

@@ -73,6 +73,7 @@ model Listing {
   variations Variation[]
 
   @@unique([channel, title])
+  @@unique([channel, platformListingId])
   @@index([channel, countryCode])
 }
 
@@ -92,30 +93,19 @@ model Variation {
   platformSku       String?
   updatedAt         DateTime  @updatedAt
 
-  listing         Listing                @relation(fields: [listingId], references: [id])
-  providerProduct ProviderProduct        @relation(fields: [providerProductId], references: [id])
+  listing         Listing          @relation(fields: [listingId], references: [id])
+  providerProduct ProviderProduct  @relation(fields: [providerProductId], references: [id])
   orderItems      OrderItem[]
-  platformMaps    PlatformVariationMap[]
   syncJobs        ChannelSyncJob[]
 
   @@unique([listingId, tier1Value, tier2Value])
   @@unique([listingId, providerProductId])
+  @@unique([listingId, platformSku])
   @@index([providerProductId])
   @@index([listingId, priceMyrCents])
 }
 
 // Marketplace item/model to variation map. Shopee and Lazada send their own ids.
-model PlatformVariationMap {
-  id              Int     @id @default(autoincrement())
-  channel         String // SHOPEE | LAZADA
-  platformItemId  String
-  platformModelId String?
-  variationId     Int
-
-  variation Variation @relation(fields: [variationId], references: [id])
-
-  @@unique([channel, platformItemId, platformModelId])
-}
 
 // One buyer order from one channel.
 model Order {

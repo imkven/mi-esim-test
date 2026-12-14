@@ -23,7 +23,6 @@ export async function resetDb(prisma: PrismaService): Promise<void> {
     prisma.refund.deleteMany(),
     prisma.orderItem.deleteMany(),
     prisma.order.deleteMany(),
-    prisma.platformVariationMap.deleteMany(),
     prisma.variation.deleteMany(),
     prisma.listing.deleteMany(),
     prisma.providerProduct.deleteMany(),

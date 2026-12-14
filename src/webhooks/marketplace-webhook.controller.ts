@@ -91,20 +91,26 @@ export class MarketplaceWebhookController {
     private readonly orders: OrdersService,
   ) {}
 
+  // The platform sends its own ids. We store our listing id on Listing and the
+  // platform sku on Variation when we publish the listing. The lookup is then
+  // one query and no extra table.
   private async mapVariation(
     channel: 'SHOPEE' | 'LAZADA',
     itemId: string,
     modelId?: string,
   ): Promise<number | null> {
-    const direct = await this.prisma.platformVariationMap.findFirst({
-      where: { channel, platformItemId: itemId, platformModelId: modelId ?? null },
+    const listing = await this.prisma.listing.findFirst({
+      where: { channel, platformListingId: itemId },
+      include: { variations: true },
     });
-    if (direct) return direct.variationId;
+    if (!listing) return null;
 
-    const fallback = await this.prisma.platformVariationMap.findFirst({
-      where: { channel, platformItemId: itemId },
-    });
-    return fallback?.variationId ?? null;
+    if (modelId !== undefined) {
+      return listing.variations.find((variation) => variation.platformSku === modelId)?.id ?? null;
+    }
+
+    // A push without a model id belongs to a listing that has one variation.
+    return listing.variations.length === 1 ? listing.variations[0].id : null;
   }
 
   // Shopee push: new order. A status-only push has no item list.

@@ -54,7 +54,6 @@ erDiagram
   Refund ||--o{ EsimUnit : "refunds"
   Order ||--o{ Refund : "has"
   Variation ||--o{ ChannelSyncJob : "push"
-  Variation ||--o{ PlatformVariationMap : "marketplace id"
 ```
 
 ### 3.1 The tables
@@ -64,9 +63,8 @@ erDiagram
 | `AppConfig` | `markupPercent`, `fxUsdMyrE4` | One row. An admin changes the markup or the exchange rate without a deploy. |
 | `ChannelRule` | `maxTiers`, `maxSkus`, `maxPriceRatioX100` for each channel | The platform limits are data, not code. The grouping engine reads them. The seed writes the assignment values. |
 | `ProviderProduct` | One catalogue product, `netPriceUsdCents`, `dataTotalGb`, `highSpeedPerDayGb`, `unlimitedPerDay` | The provider product is the buy unit. The order needs its `productCode` and its cost. |
-| `Listing` | One listing on one channel: `countryCode`, `planType`, `title`, `tier1Name`, `tier2Name`, `status` | The listing is the shop page unit. The two tier names belong to the listing, not to each variation. |
-| `Variation` | One SKU: `tier1Value`, `tier2Value`, `priceMyrCents`, `priceOverridden`, `status` | A variation maps to exactly one provider product. A price is per listing, so each channel has its own price. |
-| `PlatformVariationMap` | Shopee item/model id or Lazada sku id to variation | The marketplaces send their own ids. |
+| `Listing` | One listing on one channel: `countryCode`, `planType`, `title`, `tier1Name`, `tier2Name`, `status`, `platformListingId` | The listing is the shop page unit. The two tier names belong to the listing, not to each variation. `platformListingId` is the Shopee or Lazada item id. |
+| `Variation` | One SKU: `tier1Value`, `tier2Value`, `priceMyrCents`, `priceOverridden`, `status`, `platformSku` | A variation maps to exactly one provider product. A price is per listing, so each channel has its own price. `platformSku` is the Shopee model id or the Lazada sku id. |
 | `Order` | Channel, `channelOrderNo`, `externalOrderNo`, status, `fxUsdMyrE4`, `escrowMyrCents`, `escrowSource` | The exchange rate stays on the order, so an old report never changes. The escrow amount is the revenue on a marketplace. |
 | `OrderItem` | Variation, quantity, `unitPriceMyrCents`, `unitCostUsdCents` | The cost snapshot keeps the profit correct after a catalogue price change. |
 | `EsimUnit` | One row for each eSIM we buy: `idempotencyKey`, ICCID, LPA string, provider status, `refundId` | **The unit is the aggregate.** One unit has one provider order, one idempotency key and one refund. An order with quantity 3 has three units. |
@@ -110,6 +108,7 @@ erDiagram
 - **Why is the price not a single column on the product?** One product sells on three channels with three prices. The price belongs to the variation, and the variation belongs to one channel listing.
 - **Why are there no totals on the listing row?** A stored count or price range drifts from the rows. The API uses an aggregate query. Only the platform limits are copied, because they are a business rule, not a total.
 - **Why is `RefundUnit` not a table?** `EsimUnit.refundId` holds the link, and a unit has at most one refund. A second table would allow two refunds for one eSIM.
+- **Why is there no marketplace id map table?** Two columns do the job. The platform item id is on the listing and the platform sku is on the variation, both written when we publish the listing to the platform. The lookup is `(channel, platformListingId)` then `platformSku`. A map table is the upgrade path when one variation must sit on two platform listings.
 - **Why is there no price history table?** No flow reads it. The price of a past sale is on `OrderItem.unitPriceMyrCents`, and the price of a past push is in `ChannelSyncJob.payload`. An audit table that nothing queries is dead weight, so I left it out. If support needs "who changed this price and when", I would add the table with a read endpoint in the same change.
 
 ## 4. Listing grouping (requirement 1)

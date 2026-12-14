@@ -47,7 +47,7 @@ Where: `src/grouping/engine.ts`, `src/scripts/print-grouping.ts`, `docs/GROUPING
 - [x] Catalogue product, listing, variation in three clear tables.
 - [x] Tier names on the listing, tier values on the variation. No repeated words.
 - [x] `Variation.status` and `discontinuedAt`: delist without a delete.
-- [x] `PlatformVariationMap` for Shopee and Lazada ids.
+- [x] Platform ids use two columns, not a map table: `Listing.platformListingId` and `Variation.platformSku`.
 - [x] Order, order item and eSIM unit in three levels. The unit carries idempotency, delivery and refund.
 - [x] Cost and exchange rate snapshots on the order and the item.
 - [x] Unique keys for order, provider call, webhook event, SKU and unit number.
