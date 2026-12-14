@@ -42,7 +42,7 @@ Where: `src/grouping/engine.ts`, `src/scripts/print-grouping.ts`, `docs/GROUPING
 ## 2. Database structure (main effort)
 
 - [x] Money as integers: sen for MYR, cents for USD.
-- [x] `ChannelRule` table: platform limits are data, not code.
+- [x] Platform limits in one typed file, `src/domain/channel-rules.ts`, with the source of each value.
 - [x] `AppConfig` table: markup and exchange rate are data.
 - [x] Catalogue product, listing, variation in three clear tables.
 - [x] Tier names on the listing, tier values on the variation. No repeated words.
@@ -119,7 +119,7 @@ Where: `prisma/schema.prisma`, README section 3.
 - [x] README: start steps from a clean machine.
 - [x] README: test steps and test coverage.
 - [x] README: assumptions, thin parts and next steps.
-- [x] Seed data: 570 products, 55 listings, 1710 variations, 3 channel rules, one demo order.
+- [x] Seed data: 570 products, 55 listings, 1710 variations, one demo order.
 
 ## Quality checks
 

@@ -14,7 +14,8 @@
 // The grid is small: at most 30 days by 4 tiers for day passes and 6 days by
 // 7 tiers for data plans. The search is therefore cheap and it completes.
 
-import { COUNTRY_NAMES, countryKey, type PlanType } from '../domain/constants';
+import { COUNTRY_NAMES, countryKey, type Channel, type PlanType } from '../domain/constants';
+import { CHANNEL_RULES, type ChannelRule } from '../domain/channel-rules';
 
 export interface ProviderProductRow {
   productCode: string;
@@ -86,25 +87,6 @@ export function parseCatalogue(json: unknown): ParsedCatalogueResponse {
 // Channel rules
 // ---------------------------------------------------------------------------
 
-export type ChannelName = 'WEBSITE' | 'SHOPEE' | 'LAZADA';
-
-export interface ChannelLimit {
-  channel: string;
-  // Variation tiers, for example tier 1 = data and tier 2 = days.
-  maxTiers: number;
-  maxSkus: number;
-  // null = no price ratio limit. 700 = 7.00x
-  maxPriceRatioX100: number | null;
-}
-
-// Rule values from the assignment. The database table ChannelRule holds the
-// live values, so an admin can change a rule without a deploy.
-export const DEFAULT_LIMITS: Record<ChannelName, ChannelLimit> = {
-  WEBSITE: { channel: 'WEBSITE', maxTiers: 2, maxSkus: 100_000, maxPriceRatioX100: null },
-  SHOPEE: { channel: 'SHOPEE', maxTiers: 2, maxSkus: 50, maxPriceRatioX100: 700 },
-  LAZADA: { channel: 'LAZADA', maxTiers: 2, maxSkus: 60, maxPriceRatioX100: null },
-};
-
 // ---------------------------------------------------------------------------
 // Planned output
 // ---------------------------------------------------------------------------
@@ -119,7 +101,7 @@ export interface PlannedVariation {
 }
 
 export interface ListingPlan {
-  channel: ChannelName;
+  channel: Channel;
   countryCode: string;
   planType: PlanType;
   title: string;
@@ -269,7 +251,7 @@ function ratioOk(high: number, low: number, maxRatioX100: number | null): boolea
   return high * 100 <= low * maxRatioX100;
 }
 
-function isLegal(grid: Grid, rect: Rect, limit: ChannelLimit): boolean {
+function isLegal(grid: Grid, rect: Rect, limit: ChannelRule): boolean {
   // The tier count is always two (Data and Days). limit.maxTiers therefore
   // does not limit the number of data values in one listing.
   if (skuCount(rect) > limit.maxSkus) return false;
@@ -293,7 +275,7 @@ function better(candidate: Solution, current: Solution | null): boolean {
 function solve(
   grid: Grid,
   rect: Rect,
-  limit: ChannelLimit,
+  limit: ChannelRule,
   memo: Map<string, Solution>,
 ): Solution {
   const key = `${rect.d0}:${rect.d1}:${rect.t0}:${rect.t1}`;
@@ -379,9 +361,9 @@ function daysLabel(days: number[]): string {
 
 export function planListings(
   products: ProviderProductRow[],
-  channel: ChannelName,
+  channel: Channel,
   pricing: { markupPercent: number; fxUsdMyrE4: number },
-  limit: ChannelLimit = DEFAULT_LIMITS[channel],
+  limit: ChannelRule = CHANNEL_RULES[channel],
 ): ListingPlan[] {
   const groups = new Map<string, ProviderProductRow[]>();
   for (const product of products) {
@@ -469,9 +451,9 @@ export function planListings(
 // Guard: the plan must cover each product exactly once and obey the rules.
 export function checkPlans(
   plans: ListingPlan[],
-  channel: ChannelName,
+  channel: Channel,
   productCount: number,
-  limit: ChannelLimit = DEFAULT_LIMITS[channel],
+  limit: ChannelRule = CHANNEL_RULES[channel],
 ): GroupingCheck {
   const issues: string[] = [];
   const seen = new Map<string, number>();
@@ -531,8 +513,8 @@ export function checkPlans(
 // country and plan type. It shows the problem that the limits create.
 export function naiveGrouping(
   products: ProviderProductRow[],
-  channel: ChannelName,
-  limit: ChannelLimit = DEFAULT_LIMITS[channel],
+  channel: Channel,
+  limit: ChannelRule = CHANNEL_RULES[channel],
 ): { listings: number; illegal: number } {
   const groups = new Map<string, ProviderProductRow[]>();
   for (const product of products) {

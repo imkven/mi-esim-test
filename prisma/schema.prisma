@@ -20,17 +20,6 @@ model AppConfig {
   updatedAt     DateTime @updatedAt
 }
 
-// Platform rules. The grouping engine reads these rows, so an admin can
-// change a limit without a deploy. The seed writes the assignment values.
-model ChannelRule {
-  channel           String   @unique
-  maxTiers          Int
-  maxSkus           Int
-  // null = no price ratio limit. 700 = 7.00x
-  maxPriceRatioX100 Int?
-  updatedAt         DateTime @updatedAt
-}
-
 // One row per product in the provider catalogue (570 rows).
 model ProviderProduct {
   id                 Int       @id @default(autoincrement())

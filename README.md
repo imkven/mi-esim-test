@@ -44,7 +44,6 @@ Money is always an integer in the smallest unit: sen for MYR and cents for USD. 
 
 ```mermaid
 erDiagram
-  ChannelRule ||--o{ Listing : "limits"
   ProviderProduct ||--o{ Variation : "supplies"
   Listing ||--o{ Variation : "holds"
   Variation ||--o{ OrderItem : "sold as"
@@ -61,7 +60,6 @@ erDiagram
 | Model | What it holds | Why it is shaped this way |
 |---|---|---|
 | `AppConfig` | `markupPercent`, `fxUsdMyrE4` | One row. An admin changes the markup or the exchange rate without a deploy. |
-| `ChannelRule` | `maxTiers`, `maxSkus`, `maxPriceRatioX100` for each channel | The platform limits are data, not code. The grouping engine reads them. The seed writes the assignment values. |
 | `ProviderProduct` | One catalogue product, `netPriceUsdCents`, `dataTotalGb`, `highSpeedPerDayGb`, `unlimitedPerDay` | The provider product is the buy unit. The order needs its `productCode` and its cost. |
 | `Listing` | One listing on one channel: `countryCode`, `planType`, `title`, `tier1Name`, `tier2Name`, `status`, `platformListingId` | The listing is the shop page unit. The two tier names belong to the listing, not to each variation. `platformListingId` is the Shopee or Lazada item id. |
 | `Variation` | One SKU: `tier1Value`, `tier2Value`, `priceMyrCents`, `priceOverridden`, `status`, `platformSku` | A variation maps to exactly one provider product. A price is per listing, so each channel has its own price. `platformSku` is the Shopee model id or the Lazada sku id. |
@@ -206,8 +204,9 @@ The two data plan rows are the same bands as the assignment example, with the sa
 2. Data values in a listing are a contiguous price range (`1GB-3GB`). A jump such as `1GB, 3GB` is not used.
 3. Day values are a contiguous range of the day list (`12, 15, 20, 25, 30`). The title shows `12-30 Days` and the table lists every day.
 4. The engine does not trade listing count for a smaller SKU count. It keeps the minimum count, because fewer listings are easier to manage on a marketplace.
-5. The rules come from `ChannelRule`. The print script uses the same values as constants so its output is stable without a database.
-6. If a platform adds a rule (for example "maximum 3 images for each variation"), it becomes a column on `ChannelRule` and a check in `isLegal`.
+5. The rules are in `src/domain/channel-rules.ts`. A platform limit is a fact of the platform API, like a base URL, so it lives in code with a type, not in a table.
+6. If a platform changes a limit, change one value in that file and run `npm run listings:build`.
+7. If a platform adds a rule (for example "maximum 3 images for each variation"), add a field to `ChannelRule` and a check in `isLegal`.
 
 ## 5. Pricing
 
@@ -319,12 +318,12 @@ The API listens on port 3000.
 |---|---|---|---|---|
 | `npm run db:push` | Create the tables, no migration history | First start, or after a schema change | `prisma/schema.prisma`, `.env` | The database file |
 | `npm run db:migrate` | Create a migration and apply it | You want a migration history | `prisma/schema.prisma`, `.env` | `prisma/migrations/`, the database |
-| `npm run seed` | Fill a clean database | First start | `data/provider-products.json`, the rules in `prisma/seed.ts` | `AppConfig`, `ChannelRule`, `ProviderProduct`, `Listing`, `Variation`, one demo order |
+| `npm run seed` | Fill a clean database | First start | `data/provider-products.json`, `prisma/seed.ts` | `AppConfig`, `ProviderProduct`, `Listing`, `Variation`, one demo order |
 | `npm run start` | Start the API | You want to call the API | The database, `.env` | HTTP answers, and `Delivery` and `ProviderCall` rows at run time |
 | `npm run dev` | Start with watch mode | You change the code | The database, `.env` | Same as `start` |
 | `npm run catalogue:sync` | Import the provider catalogue | The provider changes a product or a price | `data/provider-products.json` | `ProviderProduct` |
-| `npm run listings:build` | Build the listings and the variations | A channel rule, the markup, the FX rate or the catalogue changes | `ProviderProduct`, `ChannelRule`, `AppConfig` | `Listing`, `Variation`. It deletes the listings that no order uses. |
-| `npm run grouping` | Print the grouping tables | You want to read the plan | `data/provider-products.json`, `DEFAULT_LIMITS` in `src/grouping/engine.ts` | The screen |
+| `npm run listings:build` | Build the listings and the variations | A channel rule, the markup, the FX rate or the catalogue changes | `ProviderProduct`, `AppConfig`, the rules in `src/domain/channel-rules.ts` | `Listing`, `Variation`. It deletes the listings that no order uses. |
+| `npm run grouping` | Print the grouping tables | You want to read the plan | `data/provider-products.json`, `src/domain/channel-rules.ts` | The screen |
 | `npm run grouping:write` | Write the grouping files | You changed the engine or the catalogue | Same as `grouping` | `docs/GROUPING.md`, `docs/grouping.json` |
 | `npm test` | Run the 26 tests | Before you send the work | `data/provider-products.json`, `prisma/schema.prisma` | `prisma/test.db` |
 | `npm run typecheck` | Type check, no output files | Before a commit | `src/`, `test/`, `prisma/` | Nothing, only the screen |
@@ -430,5 +429,5 @@ The suite has 26 tests in 3 files. Jest uses a separate database file, `prisma/t
 2. Add authentication and roles for the admin routes.
 3. Add a queue and a scheduler for catalogue sync, price push, unit retry and webhook replay.
 4. Reconcile open units with `order/orders` and `order/list` to catch a missed webhook.
-5. Add a rule editor for `ChannelRule`, with a live preview of the grouping.
+5. Add a read-only rules page for the admin, so a support agent can see the caps that a channel applies.
 6. Add a contract test for the provider client against a recorded HTTP server.

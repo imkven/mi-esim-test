@@ -1,13 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { CHANNEL_RULES, type ChannelRule } from '../src/domain/channel-rules';
+import type { Channel } from '../src/domain/constants';
 import {
-  DEFAULT_LIMITS,
   checkPlans,
   naiveGrouping,
   parseCatalogue,
   planListings,
-  type ChannelLimit,
-  type ChannelName,
   type ProviderProductRow,
 } from '../src/grouping/engine';
 
@@ -17,9 +16,9 @@ const catalogue = parseCatalogue(
 );
 const pricing = { markupPercent: 150, fxUsdMyrE4: 40000 };
 const products = catalogue.products;
-const CHANNELS: ChannelName[] = ['WEBSITE', 'SHOPEE', 'LAZADA'];
+const CHANNELS: Channel[] = ['WEBSITE', 'SHOPEE', 'LAZADA'];
 
-const plansFor = (channel: ChannelName, limit?: ChannelLimit) =>
+const plansFor = (channel: Channel, limit?: ChannelRule) =>
   planListings(products, channel, pricing, limit);
 
 // Build a small grid for a unit test. The price is the provider cost in cents.
@@ -76,10 +75,10 @@ describe('grouping for each channel', () => {
     expect(check.issues).toEqual([]);
   });
 
-  it.each(['SHOPEE', 'LAZADA'] as ChannelName[])(
+  it.each(['SHOPEE', 'LAZADA'] as Channel[])(
     'keeps every %s listing inside the SKU cap and the price ratio cap',
     (channel) => {
-      const limit = DEFAULT_LIMITS[channel];
+      const limit = CHANNEL_RULES[channel];
       for (const plan of plansFor(channel)) {
         expect(plan.skus).toBeLessThanOrEqual(limit.maxSkus);
         expect(plan.skus).toBeGreaterThan(0);
@@ -140,8 +139,8 @@ describe('grouping for each channel', () => {
 });
 
 describe('grouping search', () => {
-  const wideRatio: ChannelLimit = {
-    channel: 'TEST',
+  const wideRatio: ChannelRule = {
+    channel: 'WEBSITE',
     maxTiers: 2,
     maxSkus: 50,
     maxPriceRatioX100: null,
@@ -149,7 +148,7 @@ describe('grouping search', () => {
 
   it('splits a grid when the SKU cap is smaller than the grid', () => {
     const grid = syntheticGrid([1, 2, 3, 4], [1, 2], () => 1000);
-    const limit: ChannelLimit = { channel: 'TEST', maxTiers: 2, maxSkus: 4, maxPriceRatioX100: null };
+    const limit: ChannelRule = { channel: 'WEBSITE', maxTiers: 2, maxSkus: 4, maxPriceRatioX100: null };
 
     const plans = planListings(grid, 'WEBSITE', pricing, limit);
     const check = checkPlans(plans, 'WEBSITE', grid.length, limit);
@@ -161,7 +160,7 @@ describe('grouping search', () => {
 
   it('splits a grid when the price ratio is too wide', () => {
     const grid = syntheticGrid([1, 2], [1, 2], (day, tier) => 100 * day * tier);
-    const limit: ChannelLimit = { channel: 'TEST', maxTiers: 2, maxSkus: 50, maxPriceRatioX100: 700 };
+    const limit: ChannelRule = { channel: 'WEBSITE', maxTiers: 2, maxSkus: 50, maxPriceRatioX100: 700 };
 
     const plans = planListings(grid, 'WEBSITE', pricing, limit);
     const check = checkPlans(plans, 'WEBSITE', grid.length, limit);
@@ -170,7 +169,7 @@ describe('grouping search', () => {
     // 100 -> 400 is 4x, so the full grid is legal.
     expect(plans).toHaveLength(1);
 
-    const narrow: ChannelLimit = { ...limit, maxPriceRatioX100: 200 };
+    const narrow: ChannelRule = { ...limit, maxPriceRatioX100: 200 };
     const narrowPlans = planListings(grid, 'WEBSITE', pricing, narrow);
     expect(checkPlans(narrowPlans, 'WEBSITE', grid.length, narrow).ok).toBe(true);
     expect(narrowPlans.length).toBeGreaterThan(1);
@@ -178,7 +177,7 @@ describe('grouping search', () => {
 
   it('uses fewer listings when the ratio cap is removed', () => {
     const withCap = planListings(products, 'SHOPEE', pricing, {
-      ...DEFAULT_LIMITS.SHOPEE,
+      ...CHANNEL_RULES.SHOPEE,
     });
     const withoutCap = planListings(products, 'SHOPEE', pricing, wideRatio);
     expect(withoutCap.length).toBeLessThan(withCap.length);

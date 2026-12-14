@@ -1,13 +1,13 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { IsEnum, IsInt, Min } from 'class-validator';
 import { Type } from 'class-transformer';
-import { ChannelName } from '../grouping/engine';
+import type { Channel } from '../domain/constants';
 import { ListingsService } from './listings.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 class ListListingsQuery {
   @IsEnum(['WEBSITE', 'SHOPEE', 'LAZADA'])
-  channel: ChannelName = 'WEBSITE';
+  channel: Channel = 'WEBSITE';
 }
 
 class PriceOverrideBody {

@@ -1,18 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { CHANNELS } from '../domain/constants';
-import {
-  DEFAULT_LIMITS,
-  planListings,
-  type ChannelLimit,
-  type ChannelName,
-  type ListingPlan,
-} from '../grouping/engine';
+import { CHANNELS, type Channel } from '../domain/constants';
+import { planListings, type ListingPlan } from '../grouping/engine';
+import { CHANNEL_RULES, type ChannelRule } from '../domain/channel-rules';
 import { PricingService } from '../pricing/pricing.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CatalogService } from '../catalog/catalog.service';
 
 export interface RebuildResult {
-  channel: ChannelName;
+  channel: Channel;
   listings: number;
   variations: number;
 }
@@ -27,26 +22,14 @@ export class ListingsService {
     private readonly pricing: PricingService,
   ) {}
 
-  // The platform rules come from the ChannelRule table. The constant is the
-  // fallback when the table is empty.
-  async limitForChannel(channel: ChannelName): Promise<ChannelLimit> {
-    const row = await this.prisma.channelRule.findUnique({ where: { channel } });
-    if (!row) return DEFAULT_LIMITS[channel];
-    return {
-      channel: row.channel,
-      maxTiers: row.maxTiers,
-      maxSkus: row.maxSkus,
-      maxPriceRatioX100: row.maxPriceRatioX100,
-    };
+  // The platform rules come from src/domain/channel-rules.ts.
+  ruleFor(channel: Channel): ChannelRule {
+    return CHANNEL_RULES[channel];
   }
 
-  async planForChannel(channel: ChannelName): Promise<ListingPlan[]> {
-    const [products, pricing, limit] = await Promise.all([
-      this.catalog.loadRows(),
-      this.pricing.getPricing(),
-      this.limitForChannel(channel),
-    ]);
-    return planListings(products, channel, pricing, limit);
+  async planForChannel(channel: Channel): Promise<ListingPlan[]> {
+    const [products, pricing] = await Promise.all([this.catalog.loadRows(), this.pricing.getPricing()]);
+    return planListings(products, channel, pricing, this.ruleFor(channel));
   }
 
   async savePlans(plans: ListingPlan[]): Promise<{ listings: number; variations: number }> {
@@ -114,7 +97,7 @@ export class ListingsService {
 
   // Remove the listings that no order uses. A listing that has orders stays,
   // because an order must always keep the variation and the price it used.
-  async deleteUnusedListings(channel: ChannelName): Promise<number> {
+  async deleteUnusedListings(channel: Channel): Promise<number> {
     const listings = await this.prisma.listing.findMany({
       where: { channel, variations: { none: { orderItems: { some: {} } } } },
       select: { id: true },
@@ -138,7 +121,7 @@ export class ListingsService {
   async rebuildAll(): Promise<RebuildResult[]> {
     const results: RebuildResult[] = [];
 
-    for (const channel of CHANNELS as readonly ChannelName[]) {
+    for (const channel of CHANNELS as readonly Channel[]) {
       await this.deleteUnusedListings(channel);
       const plans = await this.planForChannel(channel);
       const saved = await this.savePlans(plans);
