@@ -1,10 +1,8 @@
 # Checklist
 
-Status of each assignment requirement.
 Legend: `[x]` done, `[~]` thin or stub, `[ ]` not done.
 
-The effort follows the assignment: requirement 1 and the database structure get the work.
-The other requirements work, but they stay thin.
+The largest part is the listing grouping and the data model. The other flows are kept small.
 
 ## Hard requirements
 
@@ -51,10 +49,9 @@ Where: `src/grouping/engine.ts`, `src/scripts/print-grouping.ts`, `docs/GROUPING
 - [x] Order, order item and eSIM unit in three levels. The unit carries idempotency, delivery and refund.
 - [x] Cost and exchange rate snapshots on the order and the item.
 - [x] Unique keys for order, SKU, unit number and delivery.
-- [x] Price history is not a table. See README 3.4 for the reason.
+- [x] Price history is not a table. The sold price is on the order item.
 - [x] Indexes for the shop page, the webhook path, the retry worker and the report.
 - [x] Diagram and walk-through in the README.
-- [x] Notes on the design choices a reviewer may question.
 
 Where: `prisma/schema.prisma`, README section 3.
 
@@ -113,7 +110,7 @@ Where: `prisma/schema.prisma`, README section 3.
 ## 7. Reporting
 
 - [x] One report: profit by day, channel and country.
-- [x] README explains why I chose it.
+- [x] README explains the choice.
 
 ## Deliverables
 

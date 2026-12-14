@@ -4,7 +4,7 @@ import type { Channel } from './constants';
 // They change when a platform changes its limits, not during business hours.
 // They therefore live in code, in one file, and not in a database table.
 //
-// The assignment values:
+// Rule values:
 //   Shopee MY: 2 tiers, 50 SKUs for each listing, 7x price ratio
 //   Lazada MY: 2 tiers, 60 SKUs for each listing, no price ratio limit
 //   Our website: no limit

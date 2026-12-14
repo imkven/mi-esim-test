@@ -116,7 +116,7 @@ export class ProfitService {
     };
   }
 
-  // The report I chose: profit by day, channel and country.
+  // The report: profit by day, channel and country.
   // It answers two weekly questions: which channel earns money, and which
   // destination earns money.
   async profitReport(from: Date, to: Date): Promise<ProfitReportRow[]> {

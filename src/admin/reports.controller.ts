@@ -16,7 +16,7 @@ class ProfitQuery {
 export class ReportsController {
   constructor(private readonly profit: ProfitService) {}
 
-  // Report I chose: profit by day, channel and country.
+  // The report: profit by day, channel and country.
   @Get('profit')
   async profitReport(@Query() query: ProfitQuery) {
     const to = query.to ? new Date(query.to) : new Date();

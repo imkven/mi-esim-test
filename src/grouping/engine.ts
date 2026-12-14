@@ -509,8 +509,8 @@ export function checkPlans(
 // Baseline for the README
 // ---------------------------------------------------------------------------
 
-// The simple grouping that the assignment describes: one listing for each
-// country and plan type. It shows the problem that the limits create.
+// The simple grouping: one listing for each country and plan type.
+// It shows the problem that the limits create.
 export function naiveGrouping(
   products: ProviderProductRow[],
   channel: Channel,

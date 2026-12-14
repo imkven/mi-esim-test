@@ -123,7 +123,7 @@ describe('grouping for each channel', () => {
     }
   });
 
-  it('matches the China data plan bands from the assignment example', () => {
+  it('matches the published China data plan bands', () => {
     const china = plansFor('SHOPEE').filter(
       (plan) => plan.countryCode === 'CN' && plan.planType === 'DATA_PACK',
     );

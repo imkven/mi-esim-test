@@ -14,7 +14,7 @@ import {
 
 // The grouping tables. This script needs no database: it reads the catalogue
 // file and the rule constants in src/domain/channel-rules.ts, so the output is
-// stable for the reviewer. The application reads the same rules.
+// always the same. The application reads the same rules.
 
 const PRICING = { markupPercent: 150, fxUsdMyrE4: 40000 };
 

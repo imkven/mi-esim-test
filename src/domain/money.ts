@@ -1,6 +1,6 @@
 // Money helpers. Every value is an integer in cents or sen.
 //
-// Price rule from the assignment:
+// Price rule:
 //   sell MYR = provider netPrice USD x markup x fx
 //   default markup = 1.5, default fx = 4.00 MYR for 1 USD.
 //

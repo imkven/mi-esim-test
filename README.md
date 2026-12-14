@@ -2,18 +2,20 @@
 
 A backend for travel eSIM resale on three channels: our website, Shopee MY and Lazada MY.
 
-This repository is the answer to the take-home assignment in `pack/README.md`.
+## 0. Repository map
 
-## 0. Where the effort went
+| Path | Content |
+|---|---|
+| `src/grouping/engine.ts` | Exact partition search. It gives the smallest listing count for the grid model. |
+| `src/domain/channel-rules.ts` | Platform limits: SKUs, tiers, price ratio. |
+| `prisma/schema.prisma` | Data model. Section 3 walks through it. |
+| `src/listings/` | Build the listings, override a price, push a channel price list. |
+| `src/orders/` | Intake, provider calls, webhook result, delivery, profit. |
+| `src/refunds/` | Refund request and provider credit. |
+| `src/webhooks/` | Provider events, Shopee and Lazada pushes. |
+| `docs/GROUPING.md`, `docs/grouping.json` | Listing tables for the three channels. |
+| `test/` | 26 tests: grouping, order flow, refund flow. |
 
-The assignment asks for most effort on **requirement 1 (listing grouping)** and on **the database structure**.
-
-- `src/grouping/engine.ts` holds an exact partition search. It gives the smallest listing count for the grid model.
-- `docs/GROUPING.md` holds the full tables for all three channels. `npm run grouping` prints them.
-- `prisma/schema.prisma` holds the data model. `README` section 4 walks through it.
-- `test/grouping.spec.ts` holds 16 rule tests for the grouping.
-
-The other requirements work, but they are deliberately thin. Section 13 marks the thin parts.
 No product is dropped. Each channel sells 570 of 570 products.
 
 ## 1. What the system does
@@ -33,8 +35,8 @@ No product is dropped. Each channel sells 570 of 570 products.
 |---|---|
 | NestJS 10 | Modules keep the code in clear parts: orders, refunds, listings, webhooks. Dependency injection and the test module keep the tests short. |
 | TypeScript | The Prisma types make a wrong field name a compile error. |
-| Prisma ORM | The assignment requires it. The schema is the main design document. |
-| SQLite | One file and no server, so the reviewer starts with two commands. No SQLite-only feature is used. PostgreSQL needs one line. |
+| Prisma ORM | The schema is the main design document. Typed queries and transactions. |
+| SQLite | One file and no server, so a clean start needs two commands. No SQLite-only feature is used. PostgreSQL needs one line. |
 | class-validator | The DTO classes reject bad input before a service runs. |
 | Jest and Supertest | The flow tests call the real HTTP routes. |
 
@@ -66,7 +68,7 @@ erDiagram
 | `OrderItem` | Variation, quantity, `unitPriceMyrCents`, `unitCostUsdCents` | The cost snapshot keeps the profit correct after a catalogue price change. |
 | `EsimUnit` | One row for each eSIM we buy: `idempotencyKey`, ICCID, LPA string, provider status, `refundId` | **The unit is the aggregate.** One unit has one provider order, one idempotency key and one refund. An order with quantity 3 has three units. |
 | `Delivery` | Stub delivery row for each unit, `revokedAt` | A refund revokes the delivery. A revoked row cannot send again. |
-| `Refund` | `buyerAmountMyrCents`, `providerCreditUsdCents` (nullable, 0 allowed), status | The two refund amounts stay separate, as the assignment requires. |
+| `Refund` | `buyerAmountMyrCents`, `providerCreditUsdCents` (nullable, 0 allowed), status | The two amounts stay separate, because the buyer refund and the provider credit are different money. |
 
 ### 3.2 Why a double order cannot happen
 
@@ -109,18 +111,6 @@ A double order needs two different `channelOrderNo` values. A double eSIM needs 
 | `EsimUnit(status)` | A retry worker finds the units that are still `PENDING`. |
 | `EsimUnit(iccid)` and `EsimUnit(providerOrderNo)` | A provider webhook finds its unit by ICCID or by provider order number. |
 | `Refund(orderId)` | The order view loads the refunds of one order. |
-
-### 3.4 Choices that a reviewer may ask about
-
-- **Why store the cost and the exchange rate on the order?** A later catalogue or FX change must not rewrite an old profit.
-- **Why are the tier names on the listing?** Each variation repeats the same words ("Data", "Days"). One row for the listing removes that repetition.
-- **Why is a variation not deleted when a product goes off sale?** An order points to the variation. `Variation.status = DELISTED` and `discontinuedAt` hide it and keep history correct.
-- **Why is the price not a single column on the product?** One product sells on three channels with three prices. The price belongs to the variation, and the variation belongs to one channel listing.
-- **Why are there no totals on the listing row?** A stored count or price range drifts from the rows. The API uses an aggregate query. Only the platform limits are copied, because they are a business rule, not a total.
-- **Why is `RefundUnit` not a table?** `EsimUnit.refundId` holds the link, and a unit has at most one refund. A second table would allow two refunds for one eSIM.
-- **Why is there no marketplace id map table?** Two columns do the job. The platform item id is on the listing and the platform sku is on the variation, both written when we publish the listing to the platform. The lookup is `(channel, platformListingId)` then `platformSku`. A map table is the upgrade path when one variation must sit on two platform listings.
-- **Why is there no price history table?** No flow reads it. The price of a past sale is on `OrderItem.unitPriceMyrCents`, and the price that the platform holds is the price we sent. An audit table that nothing queries is dead weight, so I left it out. If support needs "who changed this price and when", I would add the table with a read endpoint in the same change.
-- **Why is there no push queue?** The push is a manual step. The admin sends the current price list of a channel with one request. The platform keeps the last price we sent, and a second send of the same price changes nothing. A queue is the upgrade path when the pushes must be automatic.
 
 ## 4. Listing grouping (requirement 1)
 
@@ -202,7 +192,7 @@ The 7x cap is the hard limit. One short day pass costs 79x less than one long da
 | China Data Plan 1GB-5GB / 3-30 Days | 1GB, 3GB, 5GB | 3, 5, 7, 10, 15, 30 | 18 | 7.32 - 31.44 | 4.30x |
 | China Data Plan 10GB-50GB / 3-30 Days | 10GB, 20GB, 30GB, 50GB | 3, 5, 7, 10, 15, 30 | 24 | 43.92 - 230.40 | 5.25x |
 
-The two data plan rows are the same bands as the assignment example, with the same prices and ratios.
+Each row keeps the 50 SKU cap and the 7x price cap.
 
 ### 4.6 Why Shopee needs 34 listings and Lazada needs 11
 
@@ -213,7 +203,7 @@ The two data plan rows are the same bands as the assignment example, with the sa
 
 ### 4.7 Decisions and limits of the model
 
-1. A listing holds one country and one plan type. The assignment asks for this.
+1. A listing holds one country and one plan type.
 2. Data values in a listing are a contiguous price range (`1GB-3GB`). A jump such as `1GB, 3GB` is not used.
 3. Day values are a contiguous range of the day list (`12, 15, 20, 25, 30`). The title shows `12-30 Days` and the table lists every day.
 4. The engine does not trade listing count for a smaller SKU count. It keeps the minimum count, because fewer listings are easier to manage on a marketplace.
@@ -343,7 +333,7 @@ profit = revenue - provider cost - buyer refunds + provider credits
 | Buyer refunds | Sum of `Refund.buyerAmountMyrCents`. |
 | Provider credits | Sum of `Refund.providerCreditUsdCents` × the order exchange rate. |
 
-Report: `GET /api/reports/profit` gives profit by day, channel and country. I chose it because it answers two weekly questions: which channel earns money, and which destination earns money.
+Report: `GET /api/reports/profit` gives profit by day, channel and country. It answers two weekly questions: which channel earns money, and which destination earns money.
 
 ## 9. API summary
 
@@ -452,7 +442,7 @@ The suite has 26 tests in 3 files. Jest uses a separate database file, `prisma/t
 7. The simple grouping breaks the Shopee rules in 10 of 10 groups.
 8. Listing titles are unique inside a channel.
 9. Each variation maps to a different provider product.
-10. The China data plan bands match the assignment example.
+10. The China data plan bands match the published bands.
 11. A grid splits when the SKU cap is smaller than the grid.
 12. A grid splits when the price ratio is too wide.
 13. A wider ratio cap gives fewer listings.
@@ -488,7 +478,7 @@ The suite has 26 tests in 3 files. Jest uses a separate database file, `prisma/t
 8. The provider webhook answers `0000` when it cannot find the order, and `503` when our handler fails. The `503` makes the provider retry, and the unit state makes the retry safe. No event table is kept.
 9. Delivery is a stub row. Email and chat are out of scope.
 
-## 13. Thin parts by design
+## 13. Scope
 
 | Requirement | State |
 |---|---|
@@ -498,7 +488,7 @@ The suite has 26 tests in 3 files. Jest uses a separate database file, `prisma/t
 | 5. Profit | Works from stored amounts. A live escrow and finance import is not included. |
 | 6. Report | One report, profit by day, channel and country. |
 
-## 14. What I would do next
+## 14. Next steps
 
 1. Add a real Shopee and Lazada client: order detail, escrow, finance, price update.
 2. Add authentication and roles for the admin routes.
