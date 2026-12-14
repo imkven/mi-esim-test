@@ -5,6 +5,10 @@ A backend for travel eSIM resale on three channels: our website, Shopee MY and L
 This repository is an answer to the take-home assignment in `pack/README.md`.
 It is not a complete code base.
 
+To print the listing plan for the three channels, run `npm run grouping`.
+To write the plan to files, run `npm run grouping:write`.
+The result is in [`docs/GROUPING.md`](docs/GROUPING.md) and [`docs/grouping.json`](docs/grouping.json).
+
 ## 0. Repository map
 
 | Path | Content |
