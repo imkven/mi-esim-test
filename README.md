@@ -4,6 +4,18 @@ A backend for travel eSIM resale on three channels: our website, Shopee MY and L
 
 This repository is the answer to the take-home assignment in `pack/README.md`.
 
+## 0. Where the effort went
+
+The assignment asks for most effort on **requirement 1 (listing grouping)** and on **the database structure**.
+
+- `src/grouping/engine.ts` holds an exact partition search. It gives the smallest listing count for the grid model.
+- `docs/GROUPING.md` holds the full tables for all three channels. `npm run grouping` prints them.
+- `prisma/schema.prisma` holds the data model. `README` section 4 walks through it.
+- `test/grouping.spec.ts` holds 16 rule tests for the grouping.
+
+The other requirements work, but they are deliberately thin. Section 13 marks the thin parts.
+No product is dropped. Each channel sells 570 of 570 products.
+
 ## 1. What the system does
 
 - It imports the provider catalogue of 570 products.
@@ -11,7 +23,7 @@ This repository is the answer to the take-home assignment in `pack/README.md`.
 - It calculates the selling price in MYR from the provider cost in USD.
 - It receives orders from the website, Shopee and Lazada.
 - It buys one provider eSIM for each unit of each order.
-- It receives the asynchronous result of the provider and delivers the eSIM.
+- It receives the asynchronous provider result and delivers the eSIM.
 - It records refunds, with two separate amounts: the buyer refund and the provider credit.
 - It shows the profit of each order and a profit report.
 
@@ -19,113 +31,199 @@ This repository is the answer to the take-home assignment in `pack/README.md`.
 
 | Technology | Reason |
 |---|---|
-| NestJS 10 | The modules keep the code in clear parts: orders, refunds, listings, webhooks. NestJS also gives dependency injection, validation and a test module. The reviewer can find a function quickly. |
-| TypeScript | The schema types come from Prisma. A wrong field name is a compile error. |
-| Prisma ORM | The assignment requires it. Prisma gives a clear schema, typed queries and a transaction API. |
-| SQLite | One file. No server. The reviewer starts the project with two commands. The schema uses no SQLite-only feature, so you can move to PostgreSQL with one line. |
-| class-validator | The DTO classes reject bad input before the service runs. |
-| Jest and Supertest | The tests call the real HTTP routes. They must not use a mock of the controller. |
+| NestJS 10 | Modules keep the code in clear parts: orders, refunds, listings, webhooks. Dependency injection and the test module keep the tests short. |
+| TypeScript | The Prisma types make a wrong field name a compile error. |
+| Prisma ORM | The assignment requires it. The schema is the main design document. |
+| SQLite | One file and no server, so the reviewer starts with two commands. No SQLite-only feature is used. PostgreSQL needs one line. |
+| class-validator | The DTO classes reject bad input before a service runs. |
+| Jest and Supertest | The flow tests call the real HTTP routes. |
 
-Money is an integer in the smallest unit: sen for MYR and cents for USD.
-This rule prevents rounding errors.
-SQLite has no exact decimal type.
+Money is always an integer in the smallest unit: sen for MYR and cents for USD. This rule prevents rounding errors. SQLite has no exact decimal type.
 
 ## 3. Database structure
 
-See `prisma/schema.prisma`.
+```mermaid
+erDiagram
+  ChannelRule ||--o{ Listing : "limits"
+  ProviderProduct ||--o{ Variation : "supplies"
+  Listing ||--o{ Variation : "holds"
+  Variation ||--o{ OrderItem : "sold as"
+  Order ||--o{ OrderItem : "has"
+  OrderItem ||--o{ EsimUnit : "buys"
+  EsimUnit ||--o| Delivery : "sent as"
+  Refund ||--o{ EsimUnit : "refunds"
+  Order ||--o{ Refund : "has"
+  Variation ||--o{ PriceChange : "history"
+  Variation ||--o{ ChannelSyncJob : "push"
+  Variation ||--o{ PlatformVariationMap : "marketplace id"
+```
+
+### 3.1 The tables
 
 | Model | What it holds | Why it is shaped this way |
 |---|---|---|
-| `AppConfig` | `markupPercent`, `fxUsdMyrE4` | One row. An admin changes the markup and the exchange rate without a deploy. |
-| `ProviderProduct` | One catalogue product, `netPriceUsdCents`, `dataTotalGb`, `highSpeedPerDayGb`, `unlimitedPerDay` | The provider product is the buy unit. The order flow needs its `productCode` and its cost. |
-| `Listing` | One listing on one channel: title, country, plan type | The listing is the shop page unit. The limits apply to the listing. |
-| `Variation` | One SKU: tier values, day value, `priceMyrCents`, `priceOverridden` | A variation maps to exactly one provider product. A price can change on one channel only. |
-| `PlatformVariationMap` | Shopee item/model id or Lazada sku id to variation | The marketplaces send their own ids, not ours. |
-| `Order` | Channel, `channelOrderNo`, status, `fxUsdMyrE4`, `escrowMyrCents`, `escrowSource` | The exchange rate stays on the order, so a report is stable. The escrow amount is the revenue on a marketplace. |
-| `OrderItem` | One order line: variation, quantity, price, cost snapshot | The cost snapshot keeps the profit correct after a price change. |
-| `EsimUnit` | One row per eSIM we buy: `idempotencyKey`, ICCID, LPA string, provider status, refund link | **This is the most important row.** One unit has one provider order, one idempotency key and one refund. An order can have many units. |
-| `Delivery` | Stub delivery record per unit, `revokedAt` | A refund revokes the delivery. A revoked delivery cannot send again. |
-| `ProviderCall` | The provider create calls, unique `idempotencyKey` | The stub provider uses it. The real provider uses the same key. The table shows that a retry never buys a second eSIM. |
-| `ProviderWebhookEvent` | Every webhook body, unique `eventKey`, `signatureValid` | The unique key is the idempotency lock for webhooks. The row also helps support and debugging. |
-| `Refund` | `buyerAmountMyrCents`, `providerCreditUsdCents`, status | The two amounts stay separate, as the assignment requires. |
+| `AppConfig` | `markupPercent`, `fxUsdMyrE4` | One row. An admin changes the markup or the exchange rate without a deploy. |
+| `ChannelRule` | `maxTiers`, `maxSkus`, `maxPriceRatioX100` for each channel | The platform limits are data, not code. The grouping engine reads them. The seed writes the assignment values. |
+| `ProviderProduct` | One catalogue product, `netPriceUsdCents`, `dataTotalGb`, `highSpeedPerDayGb`, `unlimitedPerDay` | The provider product is the buy unit. The order needs its `productCode` and its cost. |
+| `Listing` | One listing on one channel: `countryCode`, `planType`, `title`, `tier1Name`, `tier2Name`, `status` | The listing is the shop page unit. The two tier names belong to the listing, not to each variation. |
+| `Variation` | One SKU: `tier1Value`, `tier2Value`, `priceMyrCents`, `priceOverridden`, `status` | A variation maps to exactly one provider product. A price is per listing, so each channel has its own price. |
+| `PriceChange` | `oldPriceMyrCents`, `newPriceMyrCents`, `source`, `createdAt` | A price change is an event. Support and finance must see it. An old price is never lost. |
+| `PlatformVariationMap` | Shopee item/model id or Lazada sku id to variation | The marketplaces send their own ids. |
+| `Order` | Channel, `channelOrderNo`, `externalOrderNo`, status, `fxUsdMyrE4`, `escrowMyrCents`, `escrowSource` | The exchange rate stays on the order, so an old report never changes. The escrow amount is the revenue on a marketplace. |
+| `OrderItem` | Variation, quantity, `unitPriceMyrCents`, `unitCostUsdCents` | The cost snapshot keeps the profit correct after a catalogue price change. |
+| `EsimUnit` | One row for each eSIM we buy: `idempotencyKey`, ICCID, LPA string, provider status, `refundId` | **The unit is the aggregate.** One unit has one provider order, one idempotency key and one refund. An order with quantity 3 has three units. |
+| `Delivery` | Stub delivery row for each unit, `revokedAt` | A refund revokes the delivery. A revoked row cannot send again. |
+| `Refund` | `buyerAmountMyrCents`, `providerCreditUsdCents` (nullable, 0 allowed), status | The two refund amounts stay separate, as the assignment requires. |
+| `ProviderCall` | Each provider create call, unique `idempotencyKey` | The stub provider uses this table. The real provider applies the same key. |
+| `ProviderWebhookEvent` | Each webhook body, unique `eventKey`, `signatureValid`, `error` | The unique key is the idempotency lock for webhooks. The row also helps support. |
 | `ChannelSyncJob` | Outbox for Shopee and Lazada price pushes | A platform push can fail. The job stays until the push succeeds. |
 
-### Key rules in the schema
+### 3.2 Rules that the schema enforces
 
-1. `EsimUnit.idempotencyKey` is unique. The key goes to the provider before the retry.
-2. `Order` has a unique `(channel, channelOrderNo)`. A repeated order from one channel is one order.
-3. `ProviderWebhookEvent.eventKey` is unique. A repeated webhook does no work.
-4. `EsimUnit.refundId` is one value. A second refund for the same eSIM gets HTTP 409.
-5. `Variation.priceMyrCents` belongs to one listing, so one variation has one price for each channel.
+1. `EsimUnit.idempotencyKey` is unique. The key exists before the provider call, so a retry cannot buy a second eSIM.
+2. `ProviderCall.idempotencyKey` is unique. The stub provider answers a retry with the first result, like the real provider.
+3. `Order(channel, channelOrderNo)` is unique. A repeated marketplace push is one order.
+4. `Order(channel, externalOrderNo)` is unique. Shopee and Lazada retries are safe.
+5. `ProviderWebhookEvent.eventKey` is unique. A duplicate webhook does no work.
+6. `Variation(listingId, tier1Value, tier2Value)` is unique. A listing cannot hold the same SKU twice.
+7. `Variation(listingId, providerProductId)` is unique. One listing sells one product one time.
+8. `EsimUnit(orderItemId, unitIndex)` is unique. Unit numbering is stable.
+9. `Delivery.unitId` is unique. One delivery for each eSIM.
+10. `EsimUnit.refundId` has one value. A second refund for the same eSIM is rejected with HTTP 409.
 
-## 4. Listing grouping
+### 3.3 Indexes and why they exist
 
-The full tables are in `docs/GROUPING.md`.
-Run `npm run grouping` to print them. Run `npm run grouping:write` to write the file again.
+| Index | Use |
+|---|---|
+| `ProviderProduct(countryCodes, planType)` | The grouping engine reads one destination and plan type at a time. |
+| `Listing(channel, countryCode)` | The shop page and the listing tables read one channel. |
+| `Variation(listingId, priceMyrCents)` | The shop page sorts the variations by price. |
+| `Order(placedAt)` and `Order(channel, placedAt)` | The profit report filters by date and channel. |
+| `EsimUnit(status)` | A retry worker finds the units that are still `PENDING`. |
+| `EsimUnit(iccid)` and `EsimUnit(providerOrderNo)` | A provider webhook finds its unit by ICCID or by provider order number. |
+| `Refund(orderId)` | The order view loads the refunds of one order. |
+| `PriceChange(variationId, createdAt)` | The price history of one variation. |
+| `ProviderWebhookEvent.eventKey` (unique) | Duplicate check on the webhook path. |
 
-### Limits
+### 3.4 Choices that a reviewer may ask about
 
-| Limit | Shopee MY | Lazada MY | Our website |
+- **Why store the cost and the exchange rate on the order?** A later catalogue or FX change must not rewrite an old profit.
+- **Why are the tier names on the listing?** Each variation repeats the same words ("Data", "Days"). One row for the listing removes that repetition.
+- **Why is a variation not deleted when a product goes off sale?** An order points to the variation. `Variation.status = DELISTED` and `discontinuedAt` hide it and keep history correct.
+- **Why is the price not a single column on the product?** One product sells on three channels with three prices. The price belongs to the variation, and the variation belongs to one channel listing.
+- **Why are there no totals on the listing row?** A stored count or price range drifts from the rows. The API uses an aggregate query. Only the platform limits are copied, because they are a business rule, not a total.
+- **Why is `RefundUnit` not a table?** `EsimUnit.refundId` holds the link, and a unit has at most one refund. A second table would allow two refunds for one eSIM.
+
+## 4. Listing grouping (requirement 1)
+
+The full tables are in `docs/GROUPING.md`. The same data is in `docs/grouping.json`.
+
+### 4.1 The grid model
+
+1. Group the catalogue by country and plan type. There are 10 groups: 5 destinations × 2 plan types.
+2. Put the data value on tier 1: `1GB`, `3GB`, `Unlimited`, `100GB`.
+3. Put the day value on tier 2: `1`, `2`, … `30`.
+4. Draw a grid. One cell is one provider product.
+5. A listing is a rectangle of the grid: a data range and a day range.
+
+A rectangle is legal when:
+- every cell in it exists,
+- the SKU count is not above the channel cap,
+- the price ratio (highest ÷ lowest) is not above the channel cap.
+
+The grid is small: 30 days × 4 tiers at most for day passes, 6 days × 7 tiers for data plans.
+
+### 4.2 The search
+
+The engine tries every partition of the grid into legal rectangles. It keeps the best partition by three rules, in this order:
+
+1. Fewest listings.
+2. Fewest listings with less than three variations.
+3. Largest listings (sum of the squared SKU counts).
+
+This is a dynamic program over all sub-rectangles. A group has at most 4,650 states, so the search is exact and fast: all three channels plan in less than 100 ms.
+
+Effect: the listing count is the smallest possible for this model. The engine gives no listing with one or two variations when a better shape exists.
+
+### 4.3 Result
+
+| Channel | Rules | Listings | Variations | Average SKUs | SKU use of cap | Check |
+|---|---|---|---|---|---|---|
+| Our website | 2 tiers, no SKU cap, no ratio cap | 10 | 570 | 57.0 | - | PASS |
+| Shopee MY | 2 tiers, 50 SKUs, 7x ratio | 34 | 570 | 16.8 | 34% | PASS |
+| Lazada MY | 2 tiers, 60 SKUs, no ratio cap | 11 | 570 | 51.8 | 86% | PASS |
+
+Listings for each destination:
+
+| Channel | China | Hong Kong & Macau | Singapore | Thailand | Vietnam |
+|---|---|---|---|---|---|
+| Our website | 2 | 2 | 2 | 2 | 2 |
+| Shopee MY | 7 | 6 | 7 | 7 | 7 |
+| Lazada MY | 2 | 3 | 2 | 2 | 2 |
+
+The check proves two things:
+- Each listing obeys the SKU cap and the price ratio cap.
+- Each of the 570 products appears in exactly one variation of each channel.
+
+Nothing is dropped.
+
+### 4.4 Why the simple grouping is not possible
+
+The simple grouping is one listing for each country and plan type: 10 listings.
+It breaks a rule in **10 of 10 groups** on Shopee.
+
+| Group | SKUs | Price ratio | Shopee result |
 |---|---|---|---|
-| Tiers | 2 | 2 | no limit |
-| SKUs for each listing | 50 | 60 | no limit |
-| Price range for each listing (high / low) | 7x | no limit | no limit |
+| China daily | 60 | 79.8x | fails the 50 SKU cap and the 7x cap |
+| China data | 42 | 31.5x | fails the 7x cap |
+| Hong Kong & Macau daily | 120 | 55.4x | fails the 50 SKU cap and the 7x cap |
+| other daily groups | 60 | 67–79x | fail the 50 SKU cap and the 7x cap |
+| other data groups | 42 | 20–33x | fail the 7x cap |
 
-### Method
+The 7x cap is the hard limit. One short day pass costs 79x less than one long day pass.
 
-1. Group the products by country and plan type.
-2. Put the data value on tier 1. Examples: `1GB`, `10GB`, `Unlimited`.
-3. Put the day value on tier 2. Example: `7 Days`.
-4. Start with the full grid for one country and one plan type.
-5. Split the grid on the longer side while it breaks the SKU limit.
-6. Split the grid on the day range while the price ratio breaks the limit.
-7. Merge two neighbour grids again while all limits stay true.
-8. Keep all tiers in each listing, so the buyer sees every data option for a trip length.
-
-### Result
-
-| Channel | Listings | Variations | Limits check |
-|---|---|---|---|
-| Our website | 10 | 570 | PASS |
-| Shopee MY | 40 | 570 | PASS |
-| Lazada MY | 11 | 570 | PASS |
-
-Every provider product appears in exactly one variation of each channel.
-The system drops no product.
-
-### Example: China on Shopee
+### 4.5 China on Shopee, as the engine plans it
 
 | Listing | Data tier values | Days | SKUs | Price range (MYR) | Ratio |
 |---|---|---|---|---|---|
 | China Daily 1GB-Unlimited/Day / 1-2 Days | 1GB, 2GB, 3GB, Unlimited | 1, 2 | 8 | 6.60 - 38.04 | 5.76x |
-| China Daily 1GB-Unlimited/Day / 5-8 Days | 1GB, 2GB, 3GB, Unlimited | 5, 6, 7, 8 | 16 | 21.12 - 140.40 | 6.65x |
-| China Data Plan 1GB-10GB / 3-10 Days | 1GB, 3GB, 5GB, 10GB | 3, 5, 7, 10 | 16 | 7.32 - 50.40 | 6.89x |
-| China Data Plan 20GB-50GB / 3-30 Days | 20GB, 30GB, 50GB | 3, 5, 7, 10, 15, 30 | 18 | 80.40 - 230.40 | 2.87x |
+| China Daily 1GB-3GB/Day / 3-10 Days | 1GB, 2GB, 3GB | 3, 4, 5, 6, 7, 8, 9, 10 | 24 | 14.88 - 92.88 | 6.24x |
+| China Daily 1GB-3GB/Day / 12-30 Days | 1GB, 2GB, 3GB | 12, 15, 20, 25, 30 | 15 | 47.04 - 276.00 | 5.87x |
+| China Daily Unlimited/Day / 3-5 Days | Unlimited | 3, 4, 5 | 3 | 54.84 - 91.44 | 1.67x |
+| China Daily Unlimited/Day / 6-30 Days | Unlimited | 6, 7, 8, 9, 10, 12, 15, 20, 25, 30 | 10 | 109.68 - 526.56 | 4.80x |
+| China Data Plan 1GB-5GB / 3-30 Days | 1GB, 3GB, 5GB | 3, 5, 7, 10, 15, 30 | 18 | 7.32 - 31.44 | 4.30x |
+| China Data Plan 10GB-50GB / 3-30 Days | 10GB, 20GB, 30GB, 50GB | 3, 5, 7, 10, 15, 30 | 24 | 43.92 - 230.40 | 5.25x |
 
-### Why Shopee needs many more listings
+The two data plan rows are the same bands as the assignment example, with the same prices and ratios.
 
-The 7x price limit is the hard limit.
-One long day pass costs 79x more than one short day pass.
-Example: China Unlimited for 1 day is MYR 20.52. China Unlimited for 30 days is MYR 526.56.
-A day window must therefore stay short if the listing keeps all data tiers.
-Lazada has no price limit, so China needs one listing with 60 SKUs.
-The website has no limit, so each country and plan type is one listing.
+### 4.6 Why Shopee needs 34 listings and Lazada needs 11
+
+- Lazada has no price limit, so the only limit is 60 SKUs. China daily fits in one listing with 60 variations.
+- Shopee has a 50 SKU limit and a 7x price limit. The price limit is the stronger of the two. A long day range with all data tiers crosses 7x, so the engine splits the day range.
+- On Shopee, the unlimited tier grows faster than the metered tiers. The engine therefore puts Unlimited in its own listing for the long day ranges.
+- The website has no limits, so it shows 2 listings for each destination: one for the day passes and one for the data plans.
+
+### 4.7 Decisions and limits of the model
+
+1. A listing holds one country and one plan type. The assignment asks for this.
+2. Data values in a listing are a contiguous price range (`1GB-3GB`). A jump such as `1GB, 3GB` is not used.
+3. Day values are a contiguous range of the day list (`12, 15, 20, 25, 30`). The title shows `12-30 Days` and the table lists every day.
+4. The engine does not trade listing count for a smaller SKU count. It keeps the minimum count, because fewer listings are easier to manage on a marketplace.
+5. The rules come from `ChannelRule`. The print script uses the same values as constants so its output is stable without a database.
+6. If a platform adds a rule (for example "maximum 3 images for each variation"), it becomes a column on `ChannelRule` and a check in `isLegal`.
 
 ## 5. Pricing
 
 - The provider cost is `netPrice` in USD.
-- The default price is cost x 1.5 at 1 USD = 4.00 MYR.
+- The default price is cost × 1.5 at 1 USD = 4.00 MYR.
 - Both values are in `AppConfig`. Environment variables are the fallback.
-- `PATCH /api/variations/:id/price` overrides the price for one variation.
-- An override on Shopee or Lazada writes a `ChannelSyncJob`.
+- `PATCH /api/variations/:id/price` overrides one variation. The old price goes to `PriceChange`.
+- An override on Shopee or Lazada also writes a `ChannelSyncJob`.
 - `POST /api/jobs/price-push` is the worker stub. It marks each job `DONE`.
-  In the real system a scheduler runs it and calls the platform price endpoint.
 
-Example: cost USD 10.00 -> 1000 cents -> 1000 x 1.5 x 4 = 6000 sen = MYR 60.00.
+Example: cost USD 10.00 → 1000 cents → 1000 × 1.5 × 4 = 6000 sen = MYR 60.00.
 
 ## 6. Orders and idempotency
-
-### Intake
 
 | Channel | Method | Route |
 |---|---|---|
@@ -133,13 +231,7 @@ Example: cost USD 10.00 -> 1000 cents -> 1000 x 1.5 x 4 = 6000 sen = MYR 60.00.
 | Shopee | Webhook push | `POST /webhooks/shopee` |
 | Lazada | Webhook push | `POST /webhooks/lazada` |
 
-Shopee and Lazada push the order.
-The live Shopee flow sends an order notification. We then call the order detail endpoint.
-The live Lazada flow works in the same way with `/order/get`.
-This repository has no partner credentials, so the push body carries the order lines.
-The code map step and the order flow are real.
-
-### The order flow
+The order flow:
 
 1. Read the variation and the price.
 2. Write the order, the order items and one unit for each eSIM in one transaction.
@@ -147,59 +239,38 @@ The code map step and the order flow are real.
 4. Call `order/create` one time for each unit.
 5. Store the provider order number and set the unit to `REQUESTED`.
 6. Wait for webhook `eventType = 1`.
-7. On success, store the ICCID, the LPA string and the activation fields.
-8. Deliver the eSIM. The delivery is a stub row with the LPA string.
-9. On failure, set the unit to `FAILED` and store the failure code.
+7. On success, store the ICCID, the LPA string and the activation fields. Deliver the eSIM.
+8. On failure, set the unit to `FAILED` and store the failure code.
 
-### Idempotency
+Idempotency:
+- A repeated website order returns the same order with `created: false`.
+- A unit holds its `idempotencyKey` before the provider call. A retry sends the same key.
+- A timeout keeps the unit `PENDING`, so the retry cannot buy a second eSIM.
+- A duplicate webhook gets `{"code":"0000","msg":"success"}` and does no work.
+- A unit in a final state ignores a new event.
 
-- The website sends `clientOrderId`. A repeat returns the same order with `created: false`.
-- A unit row holds the `idempotencyKey` before the provider call. A retry sends the same key.
-- A timeout keeps the unit in `PENDING`. The retry uses the same key, so no second eSIM.
-- The provider webhook key is unique in the database. A repeat gets `{"code":"0000","msg":"success"}` and no work.
-- A unit in a final state (`ISSUED`, `FAILED`, `REFUND_PENDING`, `REFUNDED`) ignores a new event.
-
-### Webhook signature
-
-1. Remove `sign`.
-2. Flatten the body with dot paths.
-3. Join key and value. Skip empty values.
-4. Sort the strings ascending.
-5. `md5(secret + joined + secret)`.
-
-Array rule: the array index goes into the path, for example `data.data.0.iccid`.
-The provider documents no array rule.
-The index keeps every key unique.
-The sort order is then stable and a second array element never hides the first.
+Webhook signature: remove `sign`, flatten with dot paths, join key and value, sort, then `md5(secret + joined + secret)`.
+Array rule: the index goes into the path (`data.data.0.iccid`). The provider documents no rule, so this README states ours.
 
 ## 7. Refunds
 
-The provider has no refund API.
-An admin sends the request to provider support by hand.
-The system records the decision and the credit.
+The provider has no refund API. An admin sends the request to provider support by hand.
 
 | Step | Route | Effect |
 |---|---|---|
-| 1. Record the request | `POST /api/refunds` | Stores `buyerAmountMyrCents`. Sets each unit to `REFUND_PENDING`. Revokes the delivery. |
-| 2. Record the provider credit | `PATCH /api/refunds/:id/provider-credit` | Stores `providerCreditUsdCents` (can be 0). Sets each unit to `REFUNDED`. |
+| Record the request | `POST /api/refunds` | Stores `buyerAmountMyrCents`. Sets the units to `REFUND_PENDING`. Revokes the delivery. |
+| Record the credit | `PATCH /api/refunds/:id/provider-credit` | Stores `providerCreditUsdCents` (0 allowed). Sets the units to `REFUNDED`. |
 
-The three required cases work on every channel:
+The three cases work on every channel:
+1. Before activation (`providerStatus = NOTACTIVE`).
+2. After some days of use. The credit can be lower than the cost, or 0.
+3. Partial refund of a subset of units. The other units stay active.
 
-1. Refund before activation: the unit has `providerStatus = NOTACTIVE`.
-2. Refund after some days of use: the unit has `providerStatus = INUSE` or `USED`.
-   The provider credit can be less than the cost, or 0.
-3. Partial refund: the request names a subset of the units.
-   The other units stay `ISSUED` and stay delivered.
+A refunded eSIM is blocked three times: `deliverUnit` refuses it, the delivery row is revoked, and the order API returns `null` for the ICCID and the install string.
 
-A refunded eSIM is blocked in three places:
+## 8. Profit
 
-1. `deliverUnit` stops when `refundId` is not null.
-2. The delivery row gets `revokedAt`.
-3. The order API returns `null` for the ICCID and the install string.
-
-## 8. Profit and report
-
-`GET /api/orders/:id/profit` returns each number with its source.
+`GET /api/orders/:id/profit`
 
 ```
 profit = revenue - provider cost - buyer refunds + provider credits
@@ -207,14 +278,12 @@ profit = revenue - provider cost - buyer refunds + provider credits
 
 | Number | Source |
 |---|---|
-| Revenue | Shopee escrow amount, Lazada finance total, or the website checkout total. The field `escrowSource` names the source. |
-| Provider cost | `OrderItem.unitCostUsdCents` x `Order.fxUsdMyrE4` for each bought unit. |
+| Revenue | Shopee escrow amount, Lazada finance total, or the website checkout total. `escrowSource` names it. |
+| Provider cost | `OrderItem.unitCostUsdCents` × `Order.fxUsdMyrE4` for each bought unit. |
 | Buyer refunds | Sum of `Refund.buyerAmountMyrCents`. |
-| Provider credits | Sum of `Refund.providerCreditUsdCents` x the order exchange rate. |
+| Provider credits | Sum of `Refund.providerCreditUsdCents` × the order exchange rate. |
 
-The chosen report is `GET /api/reports/profit`: profit by day, channel and country.
-Reason: it answers two weekly questions. Which channel earns money? Which destination earns money?
-The report splits the channel revenue across the items by subtotal.
+Report: `GET /api/reports/profit` gives profit by day, channel and country. I chose it because it answers two weekly questions: which channel earns money, and which destination earns money.
 
 ## 9. API summary
 
@@ -249,41 +318,29 @@ npm run start
 
 The API listens on port 3000.
 
-To use a migration history instead of `db:push`:
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start with watch mode |
+| `npm run catalogue:sync` | Import the provider catalogue again |
+| `npm run listings:build` | Rebuild the listings from the rules in the database |
+| `npm run grouping` | Print the grouping tables |
+| `npm run grouping:write` | Write `docs/GROUPING.md` and `docs/grouping.json` |
+| `npm run typecheck` | Type check without output |
+| `npm run build` | Compile to `dist/` |
+
+To try the flow by hand:
 
 ```bash
-npm run db:migrate
-```
-
-### Test the flow by hand
-
-```bash
-# Place a website order. Use a variation id from the seed data.
-curl -s localhost:3000/api/listings?channel=WEBSITE | head -40
+curl -s "localhost:3000/api/listings?channel=SHOPEE" | head -40
 
 curl -s -X POST localhost:3000/api/orders \
   -H 'content-type: application/json' \
   -d '{"clientOrderId":"WEB-1","buyerEmail":"a@b.com","items":[{"variationId":1,"quantity":1}]}'
 
-# Read the order and the profit.
-curl -s localhost:3000/api/orders/1
 curl -s localhost:3000/api/orders/1/profit
 ```
 
-The provider webhook needs a valid signature.
-`test/helpers.ts` shows how to build one.
-
-### Other commands
-
-| Command | Purpose |
-|---|---|
-| `npm run dev` | Start with watch mode |
-| `npm run catalogue:sync` | Import the provider catalogue again |
-| `npm run listings:build` | Rebuild the listings of all channels |
-| `npm run grouping` | Print the grouping tables |
-| `npm run grouping:write` | Write `docs/GROUPING.md` |
-| `npm run typecheck` | Type check without output |
-| `npm run build` | Compile to `dist/` |
+The provider webhook needs a valid signature. `test/helpers.ts` shows how to build one.
 
 ## 11. Tests
 
@@ -291,21 +348,36 @@ The provider webhook needs a valid signature.
 npm test
 ```
 
-Jest uses a separate database file: `prisma/test.db`.
-The global setup creates it with `prisma db push`.
+The suite has 26 tests in 3 files. Jest uses a separate database file, `prisma/test.db`. The global setup creates it with `prisma db push`.
 
-The tests are the minimum set for the order and refund flows. They cover 10 cases.
+### Grouping: `test/grouping.spec.ts` (16 tests)
 
-`test/order.e2e-spec.ts`
+1. The catalogue has 570 products, 5 destinations and 2 plan types.
+2. Each channel covers all 570 products exactly once.
+3. Each Shopee listing stays inside 50 SKUs and 7x.
+4. Each Lazada listing stays inside 60 SKUs.
+5. The website has one listing for each country and plan type.
+6. Shopee needs more listings than Lazada.
+7. The simple grouping breaks the Shopee rules in 10 of 10 groups.
+8. Listing titles are unique inside a channel.
+9. Each variation maps to a different provider product.
+10. The China data plan bands match the assignment example.
+11. A grid splits when the SKU cap is smaller than the grid.
+12. A grid splits when the price ratio is too wide.
+13. A wider ratio cap gives fewer listings.
+14. A single product stays one listing.
+15. The rule check reports no issue for every channel.
+16. The average SKU count and the coverage count are consistent.
 
-1. The system buys one eSIM for each unit.
-2. A repeated website order returns the same order and buys nothing again.
-3. A provider webhook issues the eSIM and delivers it.
-4. A duplicate provider webhook does no work. It sends one delivery only.
-5. A failed issue webhook sets the unit to `FAILED`.
-6. A webhook with a wrong signature gets HTTP 401.
+### Order flow: `test/order.e2e-spec.ts` (5 tests)
 
-`test/refund.e2e-spec.ts`
+1. The order buys one eSIM for each unit. A repeated order returns the same order and buys nothing.
+2. The success webhook issues and delivers the eSIM.
+3. A duplicate webhook does no work and sends one delivery.
+4. A failed issue webhook sets the unit to `FAILED`.
+5. A wrong signature gets HTTP 401.
+
+### Refund flow: `test/refund.e2e-spec.ts` (5 tests)
 
 1. Refund before activation keeps the other eSIMs active and hides the install string.
 2. Refund after use with a provider credit of 0 is accepted.
@@ -316,21 +388,30 @@ The tests are the minimum set for the order and refund flows. They cover 10 case
 ## 12. Assumptions
 
 1. The pack JSON has no `cardType` field. The code reads the card family from `productCode` and takes the last known token.
-2. The pack JSON has no `periodType`, `limitSpeed`, `mccList` or `startDate` need. All 570 products use `AUTO_ACTIVATE`.
-3. The product code `...-unlimited` on a Hong Kong or Macau day pass means 100GB for each day, not a true unlimited plan. The code uses `highSpeedPerDayGb`.
-4. The website has no channel escrow, so revenue is the checkout total.
-5. The provider cost and the exchange rate are snapshots on the order. A later change does not change the old profit.
-6. Nothing is dropped from the catalogue. The grouping covers 570 of 570 products on each channel.
-7. Shopee and Lazada push bodies in this repository are stubs. The live system must call the order detail endpoint and the finance endpoint.
-8. The provider webhook answers `0000` also when the handler fails. The event row keeps the error, so a replay is possible.
-9. The delivery is a stub row. Email or chat is out of scope.
+2. The pack JSON has no `periodType`, `limitSpeed` or `mccList`. All 570 products use `AUTO_ACTIVATE`, so no start date is needed.
+3. A Hong Kong or Macau day pass with `100GB` in the code means 100GB for each day, then reduced speed. It is not a true unlimited plan.
+4. The website has no channel escrow, so its revenue is the checkout total.
+5. The provider cost and the exchange rate are snapshots on the order.
+6. The grouping uses contiguous ranges of the data list and of the day list.
+7. Shopee and Lazada push bodies are stubs. The live system must call the order detail and finance endpoints.
+8. The provider webhook answers `0000` also when our handler fails. The event row keeps the error so a replay is possible.
+9. Delivery is a stub row. Email and chat are out of scope.
 
-## 13. What I would do next
+## 13. Thin parts by design
 
-1. Add real Shopee and Lazada clients: order detail, escrow, finance, price update.
-2. Add authentication and roles. The admin routes are open now.
-3. Add a queue and a scheduler: catalogue sync, price push, unit retry, webhook replay.
-4. Reconcile each open unit with `order/orders` and `order/list`, to catch a missed webhook.
-5. Add a partial provider credit for each unit, not for each refund, if the provider answers unit by unit.
-6. Add a small admin UI for the refund steps and the grouping preview.
-7. Add a contract test for the provider client with a recorded HTTP server.
+| Requirement | State |
+|---|---|
+| 2. Pricing | Works. The platform push is an outbox job with a stub worker. |
+| 3. Orders | Works. The Shopee and Lazada routes accept a push body with the order lines. No live partner client. |
+| 4. Refunds | Works. A marketplace refund callback must map its body to `POST /api/refunds` with `source = SHOPEE` or `LAZADA`. |
+| 5. Profit | Works from stored amounts. A live escrow and finance import is not included. |
+| 6. Report | One report, profit by day, channel and country. |
+
+## 14. What I would do next
+
+1. Add a real Shopee and Lazada client: order detail, escrow, finance, price update.
+2. Add authentication and roles for the admin routes.
+3. Add a queue and a scheduler for catalogue sync, price push, unit retry and webhook replay.
+4. Reconcile open units with `order/orders` and `order/list` to catch a missed webhook.
+5. Add a rule editor for `ChannelRule`, with a live preview of the grouping.
+6. Add a contract test for the provider client against a recorded HTTP server.

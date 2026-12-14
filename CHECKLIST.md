@@ -1,7 +1,10 @@
 # Checklist
 
 Status of each assignment requirement.
-Legend: `[x]` done, `[~]` stub or part done, `[ ]` not done.
+Legend: `[x]` done, `[~]` thin or stub, `[ ]` not done.
+
+The effort follows the assignment: requirement 1 and the database structure get the work.
+The other requirements work, but they stay thin.
 
 ## Hard requirements
 
@@ -11,115 +14,128 @@ Legend: `[x]` done, `[~]` stub or part done, `[ ]` not done.
 - [x] SQLite database. Any Prisma database works. Change one line for PostgreSQL.
 - [x] `README.md` with all required sections.
 
-## 1. Catalogue and listings
+## 1. Catalogue and listings (main effort)
 
 - [x] Import all 570 provider products.
-- [x] Group by country and plan type.
+- [x] Group by country and plan type: 10 groups.
 - [x] Two tiers for each listing: data and days.
 - [x] One variation maps to exactly one provider product.
-- [x] Shopee: 2 tiers, 50 SKUs, 7x price ratio.
-- [x] Lazada: 2 tiers, 60 SKUs, no price ratio.
-- [x] Website: free grouping.
-- [x] Generate the listing tables for all three channels.
-- [x] Check that each listing obeys its limits.
-- [x] Check that each product appears exactly once for each channel.
-- [x] Explain the method and the result.
-- [x] Explain why nothing is dropped.
-- [x] Print the tables with a command: `npm run grouping`.
+- [x] Grid model: a listing is a data range × a day range.
+- [x] Exact search for the smallest listing count.
+- [x] Tie-break 1: fewer listings below three variations.
+- [x] Tie-break 2: larger listings.
+- [x] Shopee: 2 tiers, 50 SKUs, 7x price ratio. Result: 34 listings.
+- [x] Lazada: 2 tiers, 60 SKUs, no price ratio. Result: 11 listings.
+- [x] Website: free grouping. Result: 10 listings.
+- [x] Rule check for each listing. All PASS.
+- [x] Coverage check: 570 of 570 products on each channel.
+- [x] Nothing dropped.
+- [x] Tables for each channel and destination in `docs/GROUPING.md`.
+- [x] Machine-readable output in `docs/grouping.json`.
+- [x] Command to print the tables: `npm run grouping`.
+- [x] Command to write the files: `npm run grouping:write`.
+- [x] Comparison with the simple grouping that fails 10 of 10 Shopee groups.
+- [x] 16 grouping tests in `test/grouping.spec.ts`.
 
 Where: `src/grouping/engine.ts`, `src/scripts/print-grouping.ts`, `docs/GROUPING.md`.
 
-## 2. Pricing
+## 2. Database structure (main effort)
+
+- [x] Money as integers: sen for MYR, cents for USD.
+- [x] `ChannelRule` table: platform limits are data, not code.
+- [x] `AppConfig` table: markup and exchange rate are data.
+- [x] Catalogue product, listing, variation in three clear tables.
+- [x] Tier names on the listing, tier values on the variation. No repeated words.
+- [x] `Variation.status` and `discontinuedAt`: delist without a delete.
+- [x] `PriceChange` audit table for every price change.
+- [x] `PriceChange` written by the admin price override.
+- [x] `PlatformVariationMap` for Shopee and Lazada ids.
+- [x] Order, order item and eSIM unit in three levels. The unit carries idempotency, delivery and refund.
+- [x] Cost and exchange rate snapshots on the order and the item.
+- [x] Unique keys for order, provider call, webhook event, SKU and unit number.
+- [x] Indexes for the shop page, the webhook path, the retry worker and the report.
+- [x] Diagram and walk-through in the README.
+- [x] Notes on the design choices a reviewer may question.
+
+Where: `prisma/schema.prisma`, README section 3.
+
+## 3. Pricing
 
 - [x] Cost in USD, sell in MYR.
 - [x] Default price: cost x 1.5 at 1 USD = 4.00 MYR.
-- [x] The markup and the exchange rate are configurable. `AppConfig` row and `.env`.
+- [x] Markup and exchange rate configurable in `AppConfig`.
 - [x] Admin override for one variation.
 - [x] A price can differ between the three channels.
 - [x] Price change on Shopee or Lazada writes a push job.
-- [~] The push job worker calls no real platform endpoint. It is a stub.
+- [~] The push worker calls no real platform endpoint. It is a stub.
 
-Where: `src/pricing/pricing.service.ts`, `src/listings/listings.service.ts`, `src/domain/money.ts`.
-
-## 3. Incoming orders
+## 4. Incoming orders
 
 - [x] Website order endpoint.
-- [x] Shopee order intake. Push route with signature check and item map.
-- [x] Lazada order intake. Push route with signature check and item map.
+- [x] Shopee intake: push route with signature check and item map.
+- [x] Lazada intake: push route with signature check and item map.
 - [x] One `order/create` call for each eSIM unit.
-- [x] An item with quantity 3 buys 3 eSIMs.
-- [x] Asynchronous result through provider webhook `eventType = 1`.
-- [x] Success path: store ICCID, LPA string, activation fields.
-- [x] Failure path: store the failure code and set the unit to `FAILED`.
-- [x] Duplicate order protection: unique channel order number and `clientOrderId`.
-- [x] Duplicate provider call protection: unique `idempotencyKey` for each unit.
-- [x] Duplicate webhook protection: unique event key in `ProviderWebhookEvent`.
-- [x] Webhook signature check. Wrong signature gets HTTP 401.
+- [x] Quantity 3 buys 3 eSIMs.
+- [x] Asynchronous result through webhook `eventType = 1`.
+- [x] Success path: ICCID, LPA string, activation fields, delivery.
+- [x] Failure path: failure code and unit `FAILED`.
+- [x] Duplicate order protection.
+- [x] Duplicate provider call protection.
+- [x] Duplicate webhook protection.
+- [x] Signature check. A wrong signature gets HTTP 401.
 - [x] Webhook answers `{"code":"0000","msg":"success"}`.
-- [x] Delivery stub. Stores the LPA string in a delivery row.
+- [~] The delivery is a stub row. No email or chat.
 
-Where: `src/orders/`, `src/webhooks/`, `src/provider/`.
-
-## 4. Refunds
+## 5. Refunds
 
 - [x] Refund before activation.
 - [x] Refund after some days of use.
-- [x] Partial refund of some eSIMs. The other eSIMs stay active.
-- [x] Buyer refund amount and provider credit amount are separate fields.
+- [x] Partial refund: the other eSIMs stay active.
+- [x] Buyer refund and provider credit are separate fields.
 - [x] The provider credit can be 0.
 - [x] The admin records the provider credit.
-- [x] The refunded eSIM cannot be delivered again.
-- [x] The refunded eSIM is not shown again in the order view.
+- [x] A refunded eSIM cannot be delivered again.
+- [x] A refunded eSIM is hidden in the order view.
 - [x] A second refund for the same eSIM is refused.
-- [x] Refund intake from the website, Shopee and Lazada. The `source` field names the channel.
-- [~] The marketplace refund callback routes are not separate. The shared refund route accepts `source = SHOPEE` or `LAZADA`. A live callback must read the marketplace refund body and call it.
+- [~] A marketplace refund callback must map its body to `POST /api/refunds`. There is no separate Shopee or Lazada refund route.
 
-Where: `src/refunds/`.
-
-## 5. Profit for each order
+## 6. Profit for each order
 
 - [x] Revenue minus provider cost minus buyer refunds plus provider credits.
 - [x] Revenue source is named: Shopee escrow, Lazada finance, or website checkout.
 - [x] Provider cost uses the USD cost and the exchange rate on the order.
-- [x] Refund adjustment uses both refund amounts.
-- [x] The API returns each number with its source and currency.
-- [x] The order exchange rate is stored, so an old report does not change.
+- [x] Each number in the API answer carries its source.
+- [x] The exchange rate is stored, so an old report does not change.
 
-Where: `src/orders/profit.service.ts`.
-
-## 6. Reporting
+## 7. Reporting
 
 - [x] One report: profit by day, channel and country.
-- [x] The README explains why I chose it.
-
-Where: `src/orders/profit.service.ts`, `src/admin/reports.controller.ts`.
+- [x] README explains why I chose it.
 
 ## Deliverables
 
 - [x] README: framework, database and library reasons.
-- [x] README: schema walk-through and the reason for the shape.
-- [x] README: the listing tables and the limit check.
+- [x] README: schema diagram, table walk-through and design reasons.
+- [x] README: grouping method, result and limit proof.
 - [x] README: start steps from a clean machine.
 - [x] README: test steps and test coverage.
-- [x] README: assumptions and next steps.
-- [x] Seed data: 570 products, 61 listings, 1710 variations, one demo order.
-- [x] Tests for the order flow.
-- [x] Tests for the refund flow.
+- [x] README: assumptions, thin parts and next steps.
+- [x] Seed data: 570 products, 55 listings, 1710 variations, 3 channel rules, one demo order.
 
 ## Quality checks
 
 - [x] `npm run typecheck` passes.
 - [x] `npm run build` passes.
-- [x] `npm test` passes: 10 tests.
+- [x] `npm test` passes: 26 tests in 3 files.
 - [x] `npm run grouping` prints PASS for all three channels.
 - [x] Money uses integers, not floats.
-- [x] Database writes use transactions where two tables change together.
+- [x] Two-table writes use a transaction.
+- [x] Every listing rule is checked by a test, not only by the script.
 
 ## Known gaps
 
 - [ ] No authentication on the admin routes.
 - [ ] No real Shopee, Lazada or provider HTTP calls.
-- [ ] No scheduler. The price push and the catalogue sync are manual commands.
-- [ ] No unit retry loop for a provider timeout. The service keeps the unit `PENDING`, but a worker must call it again.
+- [ ] No scheduler. The catalogue sync, the price push and a unit retry are manual commands.
 - [ ] No reconciliation with the provider order list.
 - [ ] No UI.

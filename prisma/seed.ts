@@ -29,6 +29,20 @@ async function main(): Promise<void> {
       update: {},
     });
 
+    // Platform rules from the assignment. The grouping engine reads them.
+    const rules = [
+      { channel: 'WEBSITE', maxTiers: 2, maxSkus: 100_000, maxPriceRatioX100: null },
+      { channel: 'SHOPEE', maxTiers: 2, maxSkus: 50, maxPriceRatioX100: 700 },
+      { channel: 'LAZADA', maxTiers: 2, maxSkus: 60, maxPriceRatioX100: null },
+    ];
+    for (const rule of rules) {
+      await prisma.channelRule.upsert({
+        where: { channel: rule.channel },
+        create: rule,
+        update: rule,
+      });
+    }
+
     const count = await catalog.syncFromFile();
     console.log(`Synced ${count} provider products.`);
 

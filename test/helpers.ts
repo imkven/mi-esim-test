@@ -17,6 +17,7 @@ export async function createTestApp(): Promise<INestApplication> {
 
 export async function resetDb(prisma: PrismaService): Promise<void> {
   await prisma.$transaction([
+    prisma.priceChange.deleteMany(),
     prisma.channelSyncJob.deleteMany(),
     prisma.delivery.deleteMany(),
     prisma.esimUnit.deleteMany(),
@@ -29,6 +30,7 @@ export async function resetDb(prisma: PrismaService): Promise<void> {
     prisma.providerProduct.deleteMany(),
     prisma.providerCall.deleteMany(),
     prisma.providerWebhookEvent.deleteMany(),
+    prisma.channelRule.deleteMany(),
     prisma.appConfig.deleteMany(),
   ]);
 }
@@ -95,10 +97,8 @@ export async function seedFixture(prisma: PrismaService): Promise<Fixture> {
     data: {
       listingId: listing.id,
       providerProductId: product1.id,
-      tier1Name: 'Data',
       tier1Value: '1GB',
       tier1Order: 1,
-      tier2Name: 'Days',
       tier2Value: '7 Days',
       tier2Order: 7,
       priceMyrCents: price1,
@@ -108,10 +108,8 @@ export async function seedFixture(prisma: PrismaService): Promise<Fixture> {
     data: {
       listingId: listing.id,
       providerProductId: product2.id,
-      tier1Name: 'Data',
       tier1Value: '10GB',
       tier1Order: 10,
-      tier2Name: 'Days',
       tier2Value: '7 Days',
       tier2Order: 7,
       priceMyrCents: price2,

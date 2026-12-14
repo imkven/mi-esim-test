@@ -1,10 +1,20 @@
-import { COUNTRY_NAMES, countryKey, type PlanType } from '../domain/constants';
+// This file turns the provider catalogue into listings.
+//
+// Model: each grid cell is one provider product. A listing is a rectangle in
+// the grid: a range of data tiers and a range of days. A rectangle is legal
+// when it obeys the channel rules (SKU cap, price ratio cap, tier count) and
+// every cell in it exists.
+//
+// We find the best partition with an exact search (dynamic programming over
+// all sub-rectangles). "Best" means:
+//   1. the fewest listings,
+//   2. then the fewest listings with less than three variations,
+//   3. then the most balanced set (larger listings first).
+//
+// The grid is small: at most 30 days by 4 tiers for day passes and 6 days by
+// 7 tiers for data plans. The search is therefore cheap and it completes.
 
-// This file reads the provider catalogue and turns it into listings.
-// Grouping rule: one listing holds one country, one plan type, a range of
-// data tiers and a range of days. We start with the full grid and split it
-// until the grid obeys the channel limits. Then we merge neighbours again to
-// keep the number of listings low.
+import { COUNTRY_NAMES, countryKey, type PlanType } from '../domain/constants';
 
 export interface ProviderProductRow {
   productCode: string;
@@ -49,11 +59,10 @@ export function parseCatalogue(json: unknown): ParsedCatalogueResponse {
     const dataLimited = item.dataLimited === 'Y';
     const highSpeed = typeof item.highSpeed === 'string' ? item.highSpeed : null;
     const highSpeedGb = highSpeed ? Number.parseInt(highSpeed, 10) : null;
-    const name = String(item.productName);
 
     return {
       productCode,
-      productName: name,
+      productName: String(item.productName),
       planType: String(item.productType),
       countryCodes: Array.isArray(item.countryCodeList) ? item.countryCodeList.map(String) : [],
       usagePeriodDays: Number(item.usagePeriod),
@@ -74,22 +83,31 @@ export function parseCatalogue(json: unknown): ParsedCatalogueResponse {
 }
 
 // ---------------------------------------------------------------------------
-// Grouping engine
+// Channel rules
 // ---------------------------------------------------------------------------
 
 export type ChannelName = 'WEBSITE' | 'SHOPEE' | 'LAZADA';
 
 export interface ChannelLimit {
+  channel: string;
+  // Variation tiers, for example tier 1 = data and tier 2 = days.
+  maxTiers: number;
   maxSkus: number;
   // null = no price ratio limit. 700 = 7.00x
-  maxRatioX100: number | null;
+  maxPriceRatioX100: number | null;
 }
 
-export const CHANNEL_LIMITS: Record<ChannelName, ChannelLimit> = {
-  WEBSITE: { maxSkus: Number.MAX_SAFE_INTEGER, maxRatioX100: null },
-  SHOPEE: { maxSkus: 50, maxRatioX100: 700 },
-  LAZADA: { maxSkus: 60, maxRatioX100: null },
+// Rule values from the assignment. The database table ChannelRule holds the
+// live values, so an admin can change a rule without a deploy.
+export const DEFAULT_LIMITS: Record<ChannelName, ChannelLimit> = {
+  WEBSITE: { channel: 'WEBSITE', maxTiers: 2, maxSkus: 100_000, maxPriceRatioX100: null },
+  SHOPEE: { channel: 'SHOPEE', maxTiers: 2, maxSkus: 50, maxPriceRatioX100: 700 },
+  LAZADA: { channel: 'LAZADA', maxTiers: 2, maxSkus: 60, maxPriceRatioX100: null },
 };
+
+// ---------------------------------------------------------------------------
+// Planned output
+// ---------------------------------------------------------------------------
 
 export interface PlannedVariation {
   productCode: string;
@@ -113,7 +131,17 @@ export interface ListingPlan {
   skus: number;
   minPriceMyrCents: number;
   maxPriceMyrCents: number;
-  ratio: number | null;
+  ratioX100: number | null;
+}
+
+export interface GroupingCheck {
+  ok: boolean;
+  issues: string[];
+  totalListings: number;
+  totalVariations: number;
+  uniqueProducts: number;
+  averageSkus: number;
+  skuUtilization: number;
 }
 
 interface PricedCell {
@@ -126,23 +154,39 @@ interface Tier {
   order: number;
 }
 
+// Rectangles hold inclusive index ranges into the day list and the tier list.
 interface Rect {
-  dayIdx: number[];
-  tierIdx: number[];
+  d0: number;
+  d1: number;
+  t0: number;
+  t1: number;
 }
 
 interface Grid {
   days: number[];
   tiers: Tier[];
-  cells: PricedCell[][]; // cells[dayIndex][tierIndex]
+  cells: Array<Array<PricedCell | undefined>>;
 }
 
-function buildTier(product: ProviderProductRow): Tier {
+interface Solution {
+  listings: Rect[];
+  count: number;
+  // Listings with less than three variations. We keep this number small.
+  thin: number;
+  // Sum of the squared SKU counts. A larger value means larger listings.
+  balance: number;
+}
+
+// ---------------------------------------------------------------------------
+// Grid build
+// ---------------------------------------------------------------------------
+
+function tierOf(product: ProviderProductRow): Tier {
   if (product.planType === 'DATA_PACK') {
     return { value: `${product.dataTotalGb}GB`, order: product.dataTotalGb ?? 0 };
   }
   if (product.unlimitedPerDay) {
-    return { value: 'Unlimited', order: 100000 };
+    return { value: 'Unlimited', order: 1_000_000 };
   }
   return { value: `${product.highSpeedPerDayGb}GB`, order: product.highSpeedPerDayGb ?? 0 };
 }
@@ -151,58 +195,72 @@ function priceOf(product: ProviderProductRow, markupPercent: number, fxUsdMyrE4:
   return Math.round((product.netPriceUsdCents * markupPercent * fxUsdMyrE4) / (100 * 10000));
 }
 
-function buildGrids(
+function buildGrid(
   products: ProviderProductRow[],
   markupPercent: number,
   fxUsdMyrE4: number,
-): Map<string, Grid> {
-  const groups = new Map<string, ProviderProductRow[]>();
+): Grid {
+  const days = [...new Set(products.map((product) => product.usagePeriodDays))].sort((a, b) => a - b);
+
+  const tierMap = new Map<string, Tier>();
   for (const product of products) {
-    const key = `${countryKey(product.countryCodes)}|${product.planType}`;
-    const list = groups.get(key) ?? [];
-    list.push(product);
-    groups.set(key, list);
+    const tier = tierOf(product);
+    tierMap.set(tier.value, tier);
+  }
+  const tiers = [...tierMap.values()].sort((a, b) => a.order - b.order);
+
+  const cells: Array<Array<PricedCell | undefined>> = days.map(() => new Array(tiers.length));
+  for (const product of products) {
+    const dayIndex = days.indexOf(product.usagePeriodDays);
+    const tierIndex = tiers.findIndex((tier) => tier.value === tierOf(product).value);
+    cells[dayIndex][tierIndex] = {
+      product,
+      priceMyrCents: priceOf(product, markupPercent, fxUsdMyrE4),
+    };
   }
 
-  const grids = new Map<string, Grid>();
-  for (const [key, list] of groups) {
-    const days = [...new Set(list.map((product) => product.usagePeriodDays))].sort((a, b) => a - b);
-    const tierMap = new Map<string, Tier>();
-    for (const product of list) {
-      const tier = buildTier(product);
-      tierMap.set(tier.value, tier);
-    }
-    const tiers = [...tierMap.values()].sort((a, b) => a.order - b.order);
-
-    const cells: PricedCell[][] = days.map(() => new Array(tiers.length));
-    for (const product of list) {
-      const dayIndex = days.indexOf(product.usagePeriodDays);
-      const tierValue = buildTier(product).value;
-      const tierIndex = tiers.findIndex((tier) => tier.value === tierValue);
-      cells[dayIndex][tierIndex] = {
-        product,
-        priceMyrCents: priceOf(product, markupPercent, fxUsdMyrE4),
-      };
-    }
-
-    grids.set(key, { days, tiers, cells });
-  }
-
-  return grids;
+  return { days, tiers, cells };
 }
 
-function priceBounds(grid: Grid, rect: Rect): { min: number; max: number } {
+// ---------------------------------------------------------------------------
+// Geometry helpers
+// ---------------------------------------------------------------------------
+
+function rectDays(grid: Grid, rect: Rect): number[] {
+  return grid.days.slice(rect.d0, rect.d1 + 1);
+}
+
+function rectTiers(grid: Grid, rect: Rect): Tier[] {
+  return grid.tiers.slice(rect.t0, rect.t1 + 1);
+}
+
+function skuCount(rect: Rect): number {
+  return (rect.d1 - rect.d0 + 1) * (rect.t1 - rect.t0 + 1);
+}
+
+// Min and max price of a rectangle. A missing cell makes the rectangle
+// illegal, because the provider cannot sell that combination.
+function priceBounds(
+  grid: Grid,
+  rect: Rect,
+): { min: number; max: number; missing: number } {
   let min = Number.MAX_SAFE_INTEGER;
   let max = 0;
-  for (const dayIndex of rect.dayIdx) {
-    for (const tierIndex of rect.tierIdx) {
-      const cell = grid.cells[dayIndex]?.[tierIndex];
-      if (!cell) continue;
-      min = Math.min(min, cell.priceMyrCents);
-      max = Math.max(max, cell.priceMyrCents);
+  let missing = 0;
+
+  for (let d = rect.d0; d <= rect.d1; d += 1) {
+    for (let t = rect.t0; t <= rect.t1; t += 1) {
+      const cell = grid.cells[d]?.[t];
+      if (!cell) {
+        missing += 1;
+        continue;
+      }
+      if (cell.priceMyrCents < min) min = cell.priceMyrCents;
+      if (cell.priceMyrCents > max) max = cell.priceMyrCents;
     }
   }
-  return { min, max };
+
+  return { min, max, missing };
 }
 
 function ratioOk(high: number, low: number, maxRatioX100: number | null): boolean {
@@ -211,172 +269,187 @@ function ratioOk(high: number, low: number, maxRatioX100: number | null): boolea
   return high * 100 <= low * maxRatioX100;
 }
 
-function obeyLimits(grid: Grid, rect: Rect, limit: ChannelLimit): boolean {
-  const skus = rect.dayIdx.length * rect.tierIdx.length;
-  if (skus > limit.maxSkus) return false;
-  const { min, max } = priceBounds(grid, rect);
-  return ratioOk(max, min, limit.maxRatioX100);
+function isLegal(grid: Grid, rect: Rect, limit: ChannelLimit): boolean {
+  // The tier count is always two (Data and Days). limit.maxTiers therefore
+  // does not limit the number of data values in one listing.
+  if (skuCount(rect) > limit.maxSkus) return false;
+
+  const { min, max, missing } = priceBounds(grid, rect);
+  if (missing > 0) return false;
+  return ratioOk(max, min, limit.maxPriceRatioX100);
 }
 
-function half<T>(list: T[]): [T[], T[]] {
-  const middle = Math.ceil(list.length / 2);
-  return [list.slice(0, middle), list.slice(middle)];
+// ---------------------------------------------------------------------------
+// Exact partition search
+// ---------------------------------------------------------------------------
+
+function better(candidate: Solution, current: Solution | null): boolean {
+  if (!current) return true;
+  if (candidate.count !== current.count) return candidate.count < current.count;
+  if (candidate.thin !== current.thin) return candidate.thin < current.thin;
+  return candidate.balance > current.balance;
 }
 
-function split(grid: Grid, rect: Rect, limit: ChannelLimit): Rect[] {
-  if (obeyLimits(grid, rect, limit)) return [rect];
+function solve(
+  grid: Grid,
+  rect: Rect,
+  limit: ChannelLimit,
+  memo: Map<string, Solution>,
+): Solution {
+  const key = `${rect.d0}:${rect.d1}:${rect.t0}:${rect.t1}`;
+  const cached = memo.get(key);
+  if (cached) return cached;
 
-  const skus = rect.dayIdx.length * rect.tierIdx.length;
-  const skuOver = skus > limit.maxSkus;
-
-  if (skuOver) {
-    // Split the longer dimension first.
-    if (rect.dayIdx.length >= rect.tierIdx.length) {
-      const [a, b] = half(rect.dayIdx);
-      return [...split(grid, { ...rect, dayIdx: a }, limit), ...split(grid, { ...rect, dayIdx: b }, limit)];
-    }
-    const [a, b] = half(rect.tierIdx);
-    return [...split(grid, { ...rect, tierIdx: a }, limit), ...split(grid, { ...rect, tierIdx: b }, limit)];
+  const skus = skuCount(rect);
+  if (isLegal(grid, rect, limit)) {
+    const single: Solution = {
+      listings: [rect],
+      count: 1,
+      thin: skus < 3 ? 1 : 0,
+      balance: skus * skus,
+    };
+    memo.set(key, single);
+    return single;
   }
 
-  // The price range is too wide. A split on either dimension can fix it, but
-  // the day range is the usual cause, so we try the day range first.
-  if (rect.dayIdx.length > 1) {
-    const [a, b] = half(rect.dayIdx);
-    return [...split(grid, { ...rect, dayIdx: a }, limit), ...split(grid, { ...rect, dayIdx: b }, limit)];
-  }
-  if (rect.tierIdx.length > 1) {
-    const [a, b] = half(rect.tierIdx);
-    return [...split(grid, { ...rect, tierIdx: a }, limit), ...split(grid, { ...rect, tierIdx: b }, limit)];
-  }
+  let best: Solution | null = null;
 
-  // A single variation always passes, unless its own price is zero.
-  return [rect];
-}
-
-function canMerge(grid: Grid, left: Rect, right: Rect, limit: ChannelLimit): boolean {
-  const sameDays =
-    left.dayIdx.length === right.dayIdx.length &&
-    left.dayIdx.every((value, index) => value === right.dayIdx[index]);
-  const sameTiers =
-    left.tierIdx.length === right.tierIdx.length &&
-    left.tierIdx.every((value, index) => value === right.tierIdx[index]);
-  if (!sameDays && !sameTiers) return false;
-
-  const merged: Rect = {
-    dayIdx: sameDays ? left.dayIdx : [...left.dayIdx, ...right.dayIdx].sort((a, b) => a - b),
-    tierIdx: sameTiers ? left.tierIdx : [...left.tierIdx, ...right.tierIdx].sort((a, b) => a - b),
-  };
-  return obeyLimits(grid, merged, limit);
-}
-
-// Merge adjacent rectangles while the limits stay true. This keeps the
-// listing count low and the titles short.
-function mergeRects(grid: Grid, rects: Rect[], limit: ChannelLimit): Rect[] {
-  let current = [...rects];
-  let changed = true;
-
-  while (changed) {
-    changed = false;
-    for (let i = 0; i < current.length && !changed; i += 1) {
-      for (let j = i + 1; j < current.length && !changed; j += 1) {
-        if (!canMerge(grid, current[i], current[j], limit)) continue;
-        const sameDays =
-          current[i].dayIdx.length === current[j].dayIdx.length &&
-          current[i].dayIdx.every((value, index) => value === current[j].dayIdx[index]);
-        const merged: Rect = {
-          dayIdx: sameDays
-            ? current[i].dayIdx
-            : [...current[i].dayIdx, ...current[j].dayIdx].sort((a, b) => a - b),
-          tierIdx: sameDays
-            ? [...current[i].tierIdx, ...current[j].tierIdx].sort((a, b) => a - b)
-            : current[i].tierIdx,
-        };
-        current = [...current.filter((_, index) => index !== i && index !== j), merged];
-        changed = true;
-      }
-    }
+  for (let split = rect.d0; split < rect.d1; split += 1) {
+    const left = solve(grid, { ...rect, d1: split }, limit, memo);
+    const right = solve(grid, { ...rect, d0: split + 1 }, limit, memo);
+    best = pickBest(best, {
+      listings: [...left.listings, ...right.listings],
+      count: left.count + right.count,
+      thin: left.thin + right.thin,
+      balance: left.balance + right.balance,
+    });
   }
 
-  return current;
+  for (let split = rect.t0; split < rect.t1; split += 1) {
+    const low = solve(grid, { ...rect, t1: split }, limit, memo);
+    const high = solve(grid, { ...rect, t0: split + 1 }, limit, memo);
+    best = pickBest(best, {
+      listings: [...low.listings, ...high.listings],
+      count: low.count + high.count,
+      thin: low.thin + high.thin,
+      balance: low.balance + high.balance,
+    });
+  }
+
+  // A single illegal cell (missing price, for example) cannot be split. Keep
+  // it as one listing and let checkPlans() report the problem.
+  const result: Solution =
+    best ??
+    ({
+      listings: [rect],
+      count: 1,
+      thin: 1,
+      balance: 0,
+    } satisfies Solution);
+
+  memo.set(key, result);
+  return result;
 }
 
-function rangeLabel(values: number[]): string {
-  if (values.length === 1) return String(values[0]);
-  return `${values[0]}-${values[values.length - 1]}`;
+function pickBest(current: Solution | null, candidate: Solution): Solution {
+  return better(candidate, current) ? candidate : (current as Solution);
 }
+
+// ---------------------------------------------------------------------------
+// Labels
+// ---------------------------------------------------------------------------
 
 function tierLabel(tiers: Tier[], planType: string): string {
-  if (tiers.length === 1) {
-    return planType === 'DAILY_PACK' ? `${tiers[0].value}/Day` : tiers[0].value;
-  }
+  const suffix = planType === 'DAILY_PACK' ? '/Day' : '';
+  if (tiers.length === 1) return `${tiers[0].value}${suffix}`;
+
   const first = tiers[0].value;
   const last = tiers[tiers.length - 1].value;
-  const compact = (value: string) => value.replace('/Day', '').replace('Unlimited', 'Unlimited');
-  const suffix = planType === 'DAILY_PACK' ? '/Day' : '';
-  return `${compact(first)}-${compact(last)}${suffix}`;
+  return `${first}-${last}${suffix}`;
 }
+
+function daysLabel(days: number[]): string {
+  if (days.length === 1) return days[0] === 1 ? '1 Day' : `${days[0]} Days`;
+  return `${days[0]}-${days[days.length - 1]} Days`;
+}
+
+// ---------------------------------------------------------------------------
+// Public planning function
+// ---------------------------------------------------------------------------
 
 export function planListings(
   products: ProviderProductRow[],
   channel: ChannelName,
   pricing: { markupPercent: number; fxUsdMyrE4: number },
+  limit: ChannelLimit = DEFAULT_LIMITS[channel],
 ): ListingPlan[] {
-  const limit = CHANNEL_LIMITS[channel];
-  const grids = buildGrids(products, pricing.markupPercent, pricing.fxUsdMyrE4);
+  const groups = new Map<string, ProviderProductRow[]>();
+  for (const product of products) {
+    const key = `${countryKey(product.countryCodes)}|${product.planType}`;
+    const list = groups.get(key) ?? [];
+    list.push(product);
+    groups.set(key, list);
+  }
+
   const plans: ListingPlan[] = [];
 
-  for (const [key, grid] of grids) {
+  for (const [key, group] of groups) {
     const [countryCode, planTypeRaw] = key.split('|');
     const planType = planTypeRaw as PlanType;
-    const fullRect: Rect = {
-      dayIdx: grid.days.map((_, index) => index),
-      tierIdx: grid.tiers.map((_, index) => index),
-    };
+    const grid = buildGrid(group, pricing.markupPercent, pricing.fxUsdMyrE4);
 
-    const splitRects = split(grid, fullRect, limit);
-    const rects = mergeRects(grid, splitRects, limit);
+    const solution = solve(
+      grid,
+      { d0: 0, d1: grid.days.length - 1, t0: 0, t1: grid.tiers.length - 1 },
+      limit,
+      new Map(),
+    );
 
-    for (const rect of rects) {
+    // Read the rectangles in price order, so the shop page starts cheap.
+    const ordered = [...solution.listings].sort(
+      (a, b) =>
+        grid.cells[a.d0][a.t0]!.priceMyrCents - grid.cells[b.d0][b.t0]!.priceMyrCents,
+    );
+
+    for (const rect of ordered) {
+      const days = rectDays(grid, rect);
+      const tiers = rectTiers(grid, rect);
       const variations: PlannedVariation[] = [];
-      for (const dayIndex of rect.dayIdx) {
-        for (const tierIndex of rect.tierIdx) {
-          const cell = grid.cells[dayIndex]?.[tierIndex];
-          if (!cell) continue;
+
+      for (let d = rect.d0; d <= rect.d1; d += 1) {
+        for (let t = rect.t0; t <= rect.t1; t += 1) {
+          const cell = grid.cells[d][t]!;
           variations.push({
             productCode: cell.product.productCode,
-            tier1Value: grid.tiers[tierIndex].value,
-            tier1Order: grid.tiers[tierIndex].order,
-            tier2Value: `${grid.days[dayIndex]} Days`,
-            tier2Order: grid.days[dayIndex],
+            tier1Value: grid.tiers[t].value,
+            tier1Order: grid.tiers[t].order,
+            tier2Value: `${grid.days[d]} Days`,
+            tier2Order: grid.days[d],
             priceMyrCents: cell.priceMyrCents,
           });
         }
       }
 
-      const days = rect.dayIdx.map((index) => grid.days[index]);
-      const selectedTiers = rect.tierIdx.map((index) => grid.tiers[index]);
       const { min, max } = priceBounds(grid, rect);
       const planLabel = planType === 'DAILY_PACK' ? 'Daily' : 'Data Plan';
-      const title = `${COUNTRY_NAMES[countryCode] ?? countryCode} ${planLabel} ${tierLabel(
-        selectedTiers,
-        planType,
-      )} / ${rangeLabel(days)} Days`;
 
       plans.push({
         channel,
         countryCode,
         planType,
-        title,
+        title: `${COUNTRY_NAMES[countryCode] ?? countryCode} ${planLabel} ${tierLabel(
+          tiers,
+          planType,
+        )} / ${daysLabel(days)}`,
         tier1Name: 'Data',
         tier2Name: 'Days',
         days,
-        tierValues: selectedTiers.map((tier) => tier.value),
+        tierValues: tiers.map((tier) => tier.value),
         variations,
         skus: variations.length,
         minPriceMyrCents: min,
         maxPriceMyrCents: max,
-        ratio: min > 0 ? Number((max / min).toFixed(2)) : null,
+        ratioX100: min > 0 ? Math.round((max * 100) / min) : null,
       });
     }
   }
@@ -389,17 +462,17 @@ export function planListings(
   );
 }
 
-export interface GroupingCheck {
-  ok: boolean;
-  issues: string[];
-  totalVariations: number;
-  totalListings: number;
-  uniqueProducts: number;
-}
+// ---------------------------------------------------------------------------
+// Verification
+// ---------------------------------------------------------------------------
 
-// Guard: the plan must cover each product exactly once and obey the limits.
-export function checkPlans(plans: ListingPlan[], channel: ChannelName, productCount: number): GroupingCheck {
-  const limit = CHANNEL_LIMITS[channel];
+// Guard: the plan must cover each product exactly once and obey the rules.
+export function checkPlans(
+  plans: ListingPlan[],
+  channel: ChannelName,
+  productCount: number,
+  limit: ChannelLimit = DEFAULT_LIMITS[channel],
+): GroupingCheck {
   const issues: string[] = [];
   const seen = new Map<string, number>();
 
@@ -407,16 +480,28 @@ export function checkPlans(plans: ListingPlan[], channel: ChannelName, productCo
     if (plan.skus > limit.maxSkus) {
       issues.push(`${plan.title}: ${plan.skus} SKUs above the limit ${limit.maxSkus}`);
     }
-    if (!ratioOk(plan.maxPriceMyrCents, plan.minPriceMyrCents, limit.maxRatioX100)) {
-      issues.push(`${plan.title}: price ratio ${plan.ratio}x above the limit`);
+    const tierDimensions = new Set([plan.tier1Name, plan.tier2Name]).size;
+    if (tierDimensions > limit.maxTiers) {
+      issues.push(`${plan.title}: ${tierDimensions} tiers above the limit ${limit.maxTiers}`);
+    }
+    if (plan.ratioX100 !== null && limit.maxPriceRatioX100 !== null) {
+      if (plan.ratioX100 > limit.maxPriceRatioX100) {
+        issues.push(`${plan.title}: price ratio ${(plan.ratioX100 / 100).toFixed(2)}x above the limit`);
+      }
     }
     if (new Set(plan.days).size !== plan.days.length) {
       issues.push(`${plan.title}: duplicate day value`);
     }
+    if (new Set(plan.tierValues).size !== plan.tierValues.length) {
+      issues.push(`${plan.title}: duplicate tier value`);
+    }
+
     for (const variation of plan.variations) {
       const count = (seen.get(variation.productCode) ?? 0) + 1;
       seen.set(variation.productCode, count);
-      if (count > 1) issues.push(`${variation.productCode}: used in more than one variation`);
+      if (count > 1) {
+        issues.push(`${variation.productCode}: used in more than one variation`);
+      }
     }
   }
 
@@ -424,11 +509,48 @@ export function checkPlans(plans: ListingPlan[], channel: ChannelName, productCo
     issues.push(`coverage ${seen.size} of ${productCount} products`);
   }
 
+  const totalVariations = plans.reduce((sum, plan) => sum + plan.skus, 0);
+  const maxSkus = limit.maxSkus === 100_000 ? totalVariations : limit.maxSkus;
+
   return {
     ok: issues.length === 0,
     issues,
-    totalVariations: plans.reduce((sum, plan) => sum + plan.skus, 0),
     totalListings: plans.length,
+    totalVariations,
     uniqueProducts: seen.size,
+    averageSkus: plans.length > 0 ? totalVariations / plans.length : 0,
+    skuUtilization: plans.length > 0 && maxSkus > 0 ? totalVariations / (plans.length * maxSkus) : 0,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Baseline for the README
+// ---------------------------------------------------------------------------
+
+// The simple grouping that the assignment describes: one listing for each
+// country and plan type. It shows the problem that the limits create.
+export function naiveGrouping(
+  products: ProviderProductRow[],
+  channel: ChannelName,
+  limit: ChannelLimit = DEFAULT_LIMITS[channel],
+): { listings: number; illegal: number } {
+  const groups = new Map<string, ProviderProductRow[]>();
+  for (const product of products) {
+    const key = `${countryKey(product.countryCodes)}|${product.planType}`;
+    groups.set(key, [...(groups.get(key) ?? []), product]);
+  }
+
+  let illegal = 0;
+  for (const group of groups.values()) {
+    const grid = buildGrid(group, 150, 40_000);
+    const rect: Rect = {
+      d0: 0,
+      d1: grid.days.length - 1,
+      t0: 0,
+      t1: grid.tiers.length - 1,
+    };
+    if (!isLegal(grid, rect, limit)) illegal += 1;
+  }
+
+  return { listings: groups.size, illegal };
 }

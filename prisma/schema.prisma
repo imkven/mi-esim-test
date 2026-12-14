@@ -20,25 +20,36 @@ model AppConfig {
   updatedAt     DateTime @updatedAt
 }
 
+// Platform rules. The grouping engine reads these rows, so an admin can
+// change a limit without a deploy. The seed writes the assignment values.
+model ChannelRule {
+  channel           String   @unique
+  maxTiers          Int
+  maxSkus           Int
+  // null = no price ratio limit. 700 = 7.00x
+  maxPriceRatioX100 Int?
+  updatedAt         DateTime @updatedAt
+}
+
 // One row per product in the provider catalogue (570 rows).
 model ProviderProduct {
-  id                Int       @id @default(autoincrement())
-  productCode       String    @unique
-  productName       String
-  planType          String // DAILY_PACK | DATA_PACK
-  countryCodes      String // "CN" or "HK,MO"
-  usagePeriodDays   Int
+  id                 Int       @id @default(autoincrement())
+  productCode        String    @unique
+  productName        String
+  planType           String // DAILY_PACK | DATA_PACK
+  countryCodes       String // "CN" or "HK,MO"
+  usagePeriodDays    Int
   validityPeriodDays Int
-  dataLimited       Boolean
-  dataTotalGb       Int?
-  highSpeedPerDayGb Int? // day pass: high speed GB for each day (null = unlimited)
-  unlimitedPerDay   Boolean   @default(false)
-  cardType          String?
-  activeType        String // AUTO_ACTIVATE | ACTIVATE_ON_ORDER
-  ruleDesc          String
-  netPriceUsdCents  Int // provider cost, USD cents
-  lastModifiedAt    DateTime?
-  syncedAt          DateTime  @default(now())
+  dataLimited        Boolean
+  dataTotalGb        Int?
+  highSpeedPerDayGb  Int? // day pass: high speed GB for each day (null = unlimited)
+  unlimitedPerDay    Boolean   @default(false)
+  cardType           String?
+  activeType         String // AUTO_ACTIVATE | ACTIVATE_ON_ORDER
+  ruleDesc           String
+  netPriceUsdCents   Int // provider cost, USD cents
+  lastModifiedAt     DateTime?
+  syncedAt           DateTime  @default(now())
 
   variations Variation[]
 
@@ -52,7 +63,10 @@ model Listing {
   countryCode       String // CN | TH | SG | VN | HKMO
   planType          String // DAILY_PACK | DATA_PACK
   title             String
-  status            String   @default("ACTIVE")
+  // The two variation dimensions of this listing: "Data" and "Days".
+  tier1Name         String   @default("Data")
+  tier2Name         String   @default("Days")
+  status            String   @default("ACTIVE") // ACTIVE | PAUSED | ARCHIVED
   platformListingId String? // Shopee item_id / Lazada item_id
   createdAt         DateTime @default(now())
 
@@ -64,34 +78,36 @@ model Listing {
 
 // One variation (SKU) inside a listing. It maps to exactly one provider product.
 model Variation {
-  id                   Int      @id @default(autoincrement())
-  listingId            Int
-  providerProductId    Int
-  tier1Name            String // "Data"
-  tier1Value           String // "2GB/Day" or "10GB"
-  tier1Order           Int
-  tier2Name            String // "Days"
-  tier2Value           String // "7 Days"
-  tier2Order           Int
-  priceMyrCents        Int
-  priceOverridden      Boolean  @default(false)
-  platformSku          String?
-  updatedAt            DateTime @updatedAt
+  id                Int       @id @default(autoincrement())
+  listingId         Int
+  providerProductId Int
+  tier1Value        String // "2GB" or "10GB"
+  tier1Order        Int
+  tier2Value        String // "7 Days"
+  tier2Order        Int
+  priceMyrCents     Int
+  priceOverridden   Boolean   @default(false)
+  status            String    @default("ACTIVE") // ACTIVE | DELISTED
+  discontinuedAt    DateTime?
+  platformSku       String?
+  updatedAt         DateTime  @updatedAt
 
-  listing         Listing         @relation(fields: [listingId], references: [id])
-  providerProduct ProviderProduct @relation(fields: [providerProductId], references: [id])
+  listing         Listing                @relation(fields: [listingId], references: [id])
+  providerProduct ProviderProduct        @relation(fields: [providerProductId], references: [id])
   orderItems      OrderItem[]
   platformMaps    PlatformVariationMap[]
   syncJobs        ChannelSyncJob[]
+  priceChanges    PriceChange[]
 
   @@unique([listingId, tier1Value, tier2Value])
   @@unique([listingId, providerProductId])
   @@index([providerProductId])
+  @@index([listingId, priceMyrCents])
 }
 
 // Marketplace item/model to variation map. Shopee and Lazada send their own ids.
 model PlatformVariationMap {
-  id              Int    @id @default(autoincrement())
+  id              Int     @id @default(autoincrement())
   channel         String // SHOPEE | LAZADA
   platformItemId  String
   platformModelId String?
@@ -104,19 +120,19 @@ model PlatformVariationMap {
 
 // One buyer order from one channel.
 model Order {
-  id              Int      @id @default(autoincrement())
-  channel         String // WEBSITE | SHOPEE | LAZADA
-  channelOrderNo  String // our order number, echoed to the provider
-  externalOrderNo String? // Shopee order_sn / Lazada order_id / website reference
-  buyerEmail      String?
-  buyerName       String?
-  status          String   @default("NEW") // NEW | PROCESSING | COMPLETED | PARTIAL_REFUND | REFUNDED | FAILED
-  currency        String   @default("MYR")
-  fxUsdMyrE4      Int // exchange rate used for this order
-  itemsTotalMyrCents Int   @default(0)
-  escrowMyrCents  Int? // Shopee escrow amount or Lazada finance total
-  escrowSource    String? // "shopee.escrow" | "lazada.finance" | "website.checkout"
-  placedAt        DateTime @default(now())
+  id                 Int      @id @default(autoincrement())
+  channel            String // WEBSITE | SHOPEE | LAZADA
+  channelOrderNo     String // our order number, echoed to the provider
+  externalOrderNo    String? // Shopee order_sn / Lazada order_id / website reference
+  buyerEmail         String?
+  buyerName          String?
+  status             String   @default("NEW") // NEW | PROCESSING | COMPLETED | PARTIAL_REFUND | REFUNDED | FAILED
+  currency           String   @default("MYR")
+  fxUsdMyrE4         Int // exchange rate used for this order
+  itemsTotalMyrCents Int      @default(0)
+  escrowMyrCents     Int? // Shopee escrow amount or Lazada finance total
+  escrowSource       String? // "shopee.escrow" | "lazada.finance" | "website.checkout"
+  placedAt           DateTime @default(now())
 
   items   OrderItem[]
   refunds Refund[]
@@ -124,11 +140,12 @@ model Order {
   @@unique([channel, channelOrderNo])
   @@unique([channel, externalOrderNo])
   @@index([placedAt])
+  @@index([channel, placedAt])
 }
 
 // One line of an order. Quantity > 1 makes several eSIM units.
 model OrderItem {
-  id                Int    @id @default(autoincrement())
+  id                Int @id @default(autoincrement())
   orderId           Int
   variationId       Int
   quantity          Int
@@ -136,8 +153,8 @@ model OrderItem {
   unitCostUsdCents  Int // provider netPrice at order time (snapshot)
   subtotalMyrCents  Int
 
-  order     Order     @relation(fields: [orderId], references: [id])
-  variation Variation @relation(fields: [variationId], references: [id])
+  order     Order      @relation(fields: [orderId], references: [id])
+  variation Variation  @relation(fields: [variationId], references: [id])
   units     EsimUnit[]
 
   @@index([orderId])
@@ -145,25 +162,25 @@ model OrderItem {
 
 // One row per eSIM we buy. This row carries idempotency, delivery and refund.
 model EsimUnit {
-  id                  Int       @id @default(autoincrement())
-  orderItemId         Int
-  unitIndex           Int
-  idempotencyKey      String    @unique // UUID v4, sent to the provider
-  status              String    @default("PENDING") // PENDING | REQUESTED | ISSUED | FAILED | REFUND_PENDING | REFUNDED
-  providerOrderNo     String?   @unique
-  iccid               String?
-  qrCodeLpa           String?
-  imsi                String?
-  msisdn              String?
+  id                   Int       @id @default(autoincrement())
+  orderItemId          Int
+  unitIndex            Int
+  idempotencyKey       String    @unique // UUID v4, sent to the provider
+  status               String    @default("PENDING") // PENDING | REQUESTED | ISSUED | FAILED | REFUND_PENDING | REFUNDED
+  providerOrderNo      String?   @unique
+  iccid                String?
+  qrCodeLpa            String?
+  imsi                 String?
+  msisdn               String?
   latestActivationTime DateTime?
-  providerStatus      String? // NOTACTIVE | ACTIVATED | INUSE | USED | EXPIRED | ABANDON | TERMINATION
-  profileStatus       String? // ungenerated | downloaded | activated | ...
-  failureCode         String?
-  failureMessage      String?
-  requestedAt         DateTime?
-  issuedAt            DateTime?
-  deliveredAt         DateTime?
-  refundId            Int?
+  providerStatus       String? // NOTACTIVE | ACTIVATED | INUSE | USED | EXPIRED | ABANDON | TERMINATION
+  profileStatus        String? // ungenerated | downloaded | activated | ...
+  failureCode          String?
+  failureMessage       String?
+  requestedAt          DateTime?
+  issuedAt             DateTime?
+  deliveredAt          DateTime?
+  refundId             Int?
 
   orderItem OrderItem @relation(fields: [orderItemId], references: [id])
   refund    Refund?   @relation(fields: [refundId], references: [id])
@@ -172,18 +189,19 @@ model EsimUnit {
   @@unique([orderItemId, unitIndex])
   @@index([iccid])
   @@index([providerOrderNo])
+  @@index([status])
 }
 
 // Stub delivery record. The refund flow revokes this record.
 model Delivery {
-  id         Int       @id @default(autoincrement())
-  unitId     Int       @unique
-  channel    String    @default("EMAIL")
-  recipient  String
-  subject    String
-  body       String
-  sentAt     DateTime  @default(now())
-  revokedAt  DateTime?
+  id        Int       @id @default(autoincrement())
+  unitId    Int       @unique
+  channel   String    @default("EMAIL")
+  recipient String
+  subject   String
+  body      String
+  sentAt    DateTime  @default(now())
+  revokedAt DateTime?
 
   unit EsimUnit @relation(fields: [unitId], references: [id])
 }
@@ -191,13 +209,13 @@ model Delivery {
 // Ledger of provider create calls. The FakeProvider uses the unique key to
 // act like the real provider: the same key never buys a second eSIM.
 model ProviderCall {
-  id             Int      @id @default(autoincrement())
-  idempotencyKey String   @unique
-  productCode    String
-  channelOrderNo String
+  id              Int      @id @default(autoincrement())
+  idempotencyKey  String   @unique
+  productCode     String
+  channelOrderNo  String
   providerOrderNo String
-  mode           String   @default("fake")
-  createdAt      DateTime @default(now())
+  mode            String   @default("fake")
+  createdAt       DateTime @default(now())
 }
 
 // Every provider webhook body we receive. The unique event key stops
@@ -229,8 +247,10 @@ model Refund {
   createdAt                DateTime  @default(now())
   updatedAt                DateTime  @updatedAt
 
-  order Order       @relation(fields: [orderId], references: [id])
+  order Order      @relation(fields: [orderId], references: [id])
   units EsimUnit[]
+
+  @@index([orderId])
 }
 
 // Outbox for platform price pushes.
@@ -249,4 +269,20 @@ model ChannelSyncJob {
   variation Variation @relation(fields: [variationId], references: [id])
 
   @@index([status, channel])
+}
+
+// Price history. A price change is an event that support and finance need to
+// see, so a new row is added and an old price is never overwritten silently.
+model PriceChange {
+  id               Int      @id @default(autoincrement())
+  variationId      Int
+  oldPriceMyrCents Int
+  newPriceMyrCents Int
+  source           String // ADMIN | RULE
+  reason           String?
+  createdAt        DateTime @default(now())
+
+  variation Variation @relation(fields: [variationId], references: [id])
+
+  @@index([variationId, createdAt])
 }

@@ -1,6 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { CHANNELS } from '../domain/constants';
-import { planListings, type ChannelName, type ListingPlan } from '../grouping/engine';
+import {
+  DEFAULT_LIMITS,
+  planListings,
+  type ChannelLimit,
+  type ChannelName,
+  type ListingPlan,
+} from '../grouping/engine';
 import { PricingService } from '../pricing/pricing.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CatalogService } from '../catalog/catalog.service';
@@ -21,9 +27,26 @@ export class ListingsService {
     private readonly pricing: PricingService,
   ) {}
 
+  // The platform rules come from the ChannelRule table. The constant is the
+  // fallback when the table is empty.
+  async limitForChannel(channel: ChannelName): Promise<ChannelLimit> {
+    const row = await this.prisma.channelRule.findUnique({ where: { channel } });
+    if (!row) return DEFAULT_LIMITS[channel];
+    return {
+      channel: row.channel,
+      maxTiers: row.maxTiers,
+      maxSkus: row.maxSkus,
+      maxPriceRatioX100: row.maxPriceRatioX100,
+    };
+  }
+
   async planForChannel(channel: ChannelName): Promise<ListingPlan[]> {
-    const [products, pricing] = await Promise.all([this.catalog.loadRows(), this.pricing.getPricing()]);
-    return planListings(products, channel, pricing);
+    const [products, pricing, limit] = await Promise.all([
+      this.catalog.loadRows(),
+      this.pricing.getPricing(),
+      this.limitForChannel(channel),
+    ]);
+    return planListings(products, channel, pricing, limit);
   }
 
   async savePlans(plans: ListingPlan[]): Promise<{ listings: number; variations: number }> {
@@ -38,8 +61,15 @@ export class ListingsService {
           countryCode: plan.countryCode,
           planType: plan.planType,
           title: plan.title,
+          tier1Name: plan.tier1Name,
+          tier2Name: plan.tier2Name,
         },
-        update: { countryCode: plan.countryCode, planType: plan.planType },
+        update: {
+          countryCode: plan.countryCode,
+          planType: plan.planType,
+          tier1Name: plan.tier1Name,
+          tier2Name: plan.tier2Name,
+        },
       });
       listings += 1;
 
@@ -64,10 +94,8 @@ export class ListingsService {
           create: {
             listingId: listing.id,
             providerProductId: product.id,
-            tier1Name: plan.tier1Name,
             tier1Value: variation.tier1Value,
             tier1Order: variation.tier1Order,
-            tier2Name: plan.tier2Name,
             tier2Value: variation.tier2Value,
             tier2Order: variation.tier2Order,
             priceMyrCents: variation.priceMyrCents,
@@ -136,6 +164,18 @@ export class ListingsService {
       where: { id: variationId },
       data: { priceMyrCents, priceOverridden: true },
     });
+
+    // Keep the old price. Finance and support must see every change.
+    if (variation.priceMyrCents !== priceMyrCents) {
+      await this.prisma.priceChange.create({
+        data: {
+          variationId,
+          oldPriceMyrCents: variation.priceMyrCents,
+          newPriceMyrCents: priceMyrCents,
+          source: 'ADMIN',
+        },
+      });
+    }
 
     if (variation.listing.channel !== 'WEBSITE') {
       await this.prisma.channelSyncJob.create({
