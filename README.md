@@ -318,15 +318,21 @@ npm run start
 
 The API listens on port 3000.
 
-| Command | Purpose |
-|---|---|
-| `npm run dev` | Start with watch mode |
-| `npm run catalogue:sync` | Import the provider catalogue again |
-| `npm run listings:build` | Rebuild the listings from the rules in the database |
-| `npm run grouping` | Print the grouping tables |
-| `npm run grouping:write` | Write `docs/GROUPING.md` and `docs/grouping.json` |
-| `npm run typecheck` | Type check without output |
-| `npm run build` | Compile to `dist/` |
+| Command | Purpose | Use it when | Reads | Writes |
+|---|---|---|---|---|
+| `npm run db:push` | Create the tables, no migration history | First start, or after a schema change | `prisma/schema.prisma`, `.env` | The database file |
+| `npm run db:migrate` | Create a migration and apply it | You want a migration history | `prisma/schema.prisma`, `.env` | `prisma/migrations/`, the database |
+| `npm run seed` | Fill a clean database | First start | `data/provider-products.json`, the rules in `prisma/seed.ts` | `AppConfig`, `ChannelRule`, `ProviderProduct`, `Listing`, `Variation`, one demo order |
+| `npm run start` | Start the API | You want to call the API | The database, `.env` | HTTP answers, and `Delivery` and `ProviderCall` rows at run time |
+| `npm run dev` | Start with watch mode | You change the code | The database, `.env` | Same as `start` |
+| `npm run catalogue:sync` | Import the provider catalogue | The provider changes a product or a price | `data/provider-products.json` | `ProviderProduct` |
+| `npm run listings:build` | Build the listings and the variations | A channel rule, the markup, the FX rate or the catalogue changes | `ProviderProduct`, `ChannelRule`, `AppConfig` | `Listing`, `Variation`. It deletes the listings that no order uses. |
+| `npm run grouping` | Print the grouping tables | You want to read the plan | `data/provider-products.json`, `DEFAULT_LIMITS` in `src/grouping/engine.ts` | The screen |
+| `npm run grouping:write` | Write the grouping files | You changed the engine or the catalogue | Same as `grouping` | `docs/GROUPING.md`, `docs/grouping.json` |
+| `npm test` | Run the 26 tests | Before you send the work | `data/provider-products.json`, `prisma/schema.prisma` | `prisma/test.db` |
+| `npm run typecheck` | Type check, no output files | Before a commit | `src/`, `test/`, `prisma/` | Nothing, only the screen |
+| `npm run build` | Compile the code | You want a compiled build | `src/` | `dist/` |
+| `npm run db:studio` | Open the database browser | You want to look at the rows | The database | Nothing |
 
 To try the flow by hand:
 
