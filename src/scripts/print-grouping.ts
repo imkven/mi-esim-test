@@ -162,7 +162,7 @@ function main(): void {
     `The simple grouping (one listing for each country and plan type) makes ${naiveShopee.listings} ` +
       `listings. It breaks a rule in ${naiveShopee.illegal} of the ${naiveShopee.listings} groups on Shopee.`,
   );
-  sections.push('The listing count below is the smallest count for this grid model.');
+  sections.push('The listing count is not the smallest possible. The method gives a rule that a person can check by hand.');
   sections.push('');
 
   sections.push('## Method');
@@ -170,11 +170,12 @@ function main(): void {
   sections.push('1. Group the catalogue by country and plan type.');
   sections.push('2. Put the data value on tier 1. Put the day value on tier 2.');
   sections.push('3. Put each product in a grid: days on one side, data tiers on the other.');
-  sections.push('4. A listing is a rectangle of the grid: a data range and a day range.');
-  sections.push('5. A rectangle is legal when it obeys the channel rules and every cell exists.');
-  sections.push('6. Search every partition of the grid. Keep the partition with the fewest listings.');
-  sections.push('7. If two partitions have the same count, keep the one with fewer listings below three variations.');
-  sections.push('8. If the count is still equal, keep the one with the larger listings.');
+  sections.push('4. A listing is a block of the grid: a data range and a day range.');
+  sections.push('5. A block is legal when it obeys the channel rules and every cell exists.');
+  sections.push('6. Cut the data values into bands that fit one day. Use the dearest day, which has the widest price range.');
+  sections.push('7. Start a listing at the first day of a band. Add the next day while the block stays legal.');
+  sections.push('8. When the next day would break a rule, close the listing and start the next one.');
+  sections.push('9. If one single day is over the price cap for a band, cut the band again at that day and repeat step 7.');
   sections.push('');
   sections.push('The price rule is cost x 1.5 at 1 USD = 4.00 MYR.');
   sections.push('The ratio column is highest price / lowest price.');

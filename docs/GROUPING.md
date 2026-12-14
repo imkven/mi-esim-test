@@ -13,18 +13,19 @@ Source: `src/grouping/engine.ts`. Rules: `src/domain/channel-rules.ts`.
 | Lazada MY | 2 tiers, 60 SKUs, no price ratio cap | 11 | 570 | 51.8 | 86% | PASS |
 
 The simple grouping (one listing for each country and plan type) makes 10 listings. It breaks a rule in 10 of the 10 groups on Shopee.
-The listing count below is the smallest count for this grid model.
+The listing count is not the smallest possible. The method gives a rule that a person can check by hand.
 
 ## Method
 
 1. Group the catalogue by country and plan type.
 2. Put the data value on tier 1. Put the day value on tier 2.
 3. Put each product in a grid: days on one side, data tiers on the other.
-4. A listing is a rectangle of the grid: a data range and a day range.
-5. A rectangle is legal when it obeys the channel rules and every cell exists.
-6. Search every partition of the grid. Keep the partition with the fewest listings.
-7. If two partitions have the same count, keep the one with fewer listings below three variations.
-8. If the count is still equal, keep the one with the larger listings.
+4. A listing is a block of the grid: a data range and a day range.
+5. A block is legal when it obeys the channel rules and every cell exists.
+6. Cut the data values into bands that fit one day. Use the dearest day, which has the widest price range.
+7. Start a listing at the first day of a band. Add the next day while the block stays legal.
+8. When the next day would break a rule, close the listing and start the next one.
+9. If one single day is over the price cap for a band, cut the band again at that day and repeat step 7.
 
 The price rule is cost x 1.5 at 1 USD = 4.00 MYR.
 The ratio column is highest price / lowest price.
