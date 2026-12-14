@@ -117,7 +117,7 @@ A double order needs two different `channelOrderNo` values. A double eSIM needs 
 
 ## 4. Listing grouping (requirement 1)
 
-The full tables are in `docs/GROUPING.md`. The same data is in `docs/grouping.json`.
+The full tables are in [`docs/GROUPING.md`](docs/GROUPING.md). The same data in machine-readable form is in [`docs/grouping.json`](docs/grouping.json).
 
 ### 4.1 The grid model
 
@@ -147,6 +147,10 @@ The examination is a dynamic program over all sub-rectangles. One group has at m
 Effect: the listing count is the smallest possible for this model. The engine gives no listing with one or two variations when a better shape exists.
 
 ### 4.3 Result
+
+Every listing, with its day values, data values, SKUs, price range and ratio:
+[**`docs/GROUPING.md`**](docs/GROUPING.md).
+The same data as JSON: [`docs/grouping.json`](docs/grouping.json).
 
 | Channel | Rules | Listings | Variations | Average SKUs | SKU use of cap | Check |
 |---|---|---|---|---|---|---|
