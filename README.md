@@ -9,7 +9,7 @@ It is not a complete code base.
 
 | Path | Content |
 |---|---|
-| `src/grouping/engine.ts` | Exact partition search. It gives the smallest listing count for the grid model. |
+| `src/grouping/engine.ts` | Tries every legal cut of the grid, then keeps the set with the fewest listings. |
 | `src/domain/channel-rules.ts` | Platform limits: SKUs, tiers, price ratio. |
 | `prisma/schema.prisma` | Data model. Section 3 walks through it. |
 | `src/listings/` | Build the listings, override a price, push a channel price list. |
@@ -134,15 +134,15 @@ A rectangle is legal when:
 
 The grid is small: 30 days × 4 tiers at most for day passes, 6 days × 7 tiers for data plans.
 
-### 4.2 The search
+### 4.2 How the engine chooses the cut
 
-The engine tries every partition of the grid into legal rectangles. It keeps the best partition by three rules, in this order:
+The engine does not guess. It examines every way to cut the grid into legal rectangles, then keeps the best set by three rules, in this order:
 
 1. Fewest listings.
 2. Fewest listings with less than three variations.
 3. Largest listings (sum of the squared SKU counts).
 
-This is a dynamic program over all sub-rectangles. A group has at most 4,650 states, so the search is exact and fast: all three channels plan in less than 100 ms.
+The examination is a dynamic program over all sub-rectangles. One group has at most 4,650 sub-rectangles, so the result is exact and fast: all three channels plan in less than 100 ms.
 
 Effect: the listing count is the smallest possible for this model. The engine gives no listing with one or two variations when a better shape exists.
 
