@@ -54,12 +54,21 @@ export class ListingsController {
   // An admin overrides the price of one variation on one channel.
   @Patch('api/variations/:id/price')
   async override(@Param('id', ParseIntPipe) id: number, @Body() body: PriceOverrideBody) {
-    return this.listings.overridePrice(id, body.priceMyrCents);
+    const { variation, channel } = await this.listings.overridePrice(id, body.priceMyrCents);
+    const needsPush = channel !== 'WEBSITE';
+
+    return {
+      variation,
+      pricePushRequired: needsPush,
+      message: needsPush
+        ? `Price saved. Send the ${channel} price list with POST /api/listings/${channel}/price-push.`
+        : 'Price saved on the website.',
+    };
   }
 
-  @Post('api/jobs/price-push')
-  async pushPrices() {
-    const pushed = await this.listings.runPendingPricePush();
-    return { pushed };
+  // The admin pushes the current price list of a channel by hand.
+  @Post('api/listings/:channel/price-push')
+  async pushPrices(@Param('channel') channel: Channel) {
+    return this.listings.pushChannelPrices(channel);
   }
 }

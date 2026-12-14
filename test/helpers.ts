@@ -17,7 +17,6 @@ export async function createTestApp(): Promise<INestApplication> {
 
 export async function resetDb(prisma: PrismaService): Promise<void> {
   await prisma.$transaction([
-    prisma.channelSyncJob.deleteMany(),
     prisma.delivery.deleteMany(),
     prisma.esimUnit.deleteMany(),
     prisma.refund.deleteMany(),

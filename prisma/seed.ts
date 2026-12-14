@@ -37,6 +37,29 @@ async function main(): Promise<void> {
       console.log(`${result.channel}: ${result.listings} listings, ${result.variations} variations`);
     }
 
+    // Demo platform ids, so the marketplace push and the marketplace order
+    // route can be tried without a live partner account. A real system gets
+    // these ids from the platform when it publishes the listing.
+    for (const channel of ['SHOPEE', 'LAZADA'] as const) {
+      const listings = await prisma.listing.findMany({
+        where: { channel },
+        include: { variations: { select: { id: true } } },
+      });
+      for (const listing of listings) {
+        await prisma.listing.update({
+          where: { id: listing.id },
+          data: { platformListingId: `ITEM-${listing.id}` },
+        });
+        for (const variation of listing.variations) {
+          await prisma.variation.update({
+            where: { id: variation.id },
+            data: { platformSku: `SKU-${variation.id}` },
+          });
+        }
+      }
+    }
+    console.log('Demo platform ids written (ITEM-<listingId>, SKU-<variationId>).');
+
     const existing = await prisma.order.findFirst({ where: { channelOrderNo: 'WEB-DEMO-0001' } });
     if (!existing) {
       const variation = await prisma.variation.findFirstOrThrow({

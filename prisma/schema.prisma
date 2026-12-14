@@ -82,10 +82,9 @@ model Variation {
   platformSku       String?
   updatedAt         DateTime  @updatedAt
 
-  listing         Listing          @relation(fields: [listingId], references: [id])
-  providerProduct ProviderProduct  @relation(fields: [providerProductId], references: [id])
+  listing         Listing         @relation(fields: [listingId], references: [id])
+  providerProduct ProviderProduct @relation(fields: [providerProductId], references: [id])
   orderItems      OrderItem[]
-  syncJobs        ChannelSyncJob[]
 
   @@unique([listingId, tier1Value, tier2Value])
   @@unique([listingId, providerProductId])
@@ -229,22 +228,4 @@ model Refund {
   units EsimUnit[]
 
   @@index([orderId])
-}
-
-// Outbox for platform price pushes.
-model ChannelSyncJob {
-  id          Int       @id @default(autoincrement())
-  channel     String
-  variationId Int
-  type        String // PRICE_UPDATE
-  payload     String
-  status      String    @default("PENDING") // PENDING | DONE | FAILED
-  attempts    Int       @default(0)
-  lastError   String?
-  createdAt   DateTime  @default(now())
-  doneAt      DateTime?
-
-  variation Variation @relation(fields: [variationId], references: [id])
-
-  @@index([status, channel])
 }

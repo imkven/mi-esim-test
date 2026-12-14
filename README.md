@@ -52,14 +52,13 @@ erDiagram
   EsimUnit ||--o| Delivery : "sent as"
   Refund ||--o{ EsimUnit : "refunds"
   Order ||--o{ Refund : "has"
-  Variation ||--o{ ChannelSyncJob : "push"
 ```
 
 ### 3.1 The tables
 
 | Model | What it holds | Why it is shaped this way |
 |---|---|---|
-| `AppConfig` | `markupPercent`, `fxUsdMyrE4` | One row. An admin changes the markup or the exchange rate without a deploy. |
+| `AppConfig` | `markupPercent`, `fxUsdMyrE4` | One row. `PATCH /api/admin/pricing` changes it. The answer says that the listing prices are now stale. |
 | `ProviderProduct` | One catalogue product, `netPriceUsdCents`, `dataTotalGb`, `highSpeedPerDayGb`, `unlimitedPerDay` | The provider product is the buy unit. The order needs its `productCode` and its cost. |
 | `Listing` | One listing on one channel: `countryCode`, `planType`, `title`, `tier1Name`, `tier2Name`, `status`, `platformListingId` | The listing is the shop page unit. The two tier names belong to the listing, not to each variation. `platformListingId` is the Shopee or Lazada item id. |
 | `Variation` | One SKU: `tier1Value`, `tier2Value`, `priceMyrCents`, `priceOverridden`, `status`, `platformSku` | A variation maps to exactly one provider product. A price is per listing, so each channel has its own price. `platformSku` is the Shopee model id or the Lazada sku id. |
@@ -70,7 +69,6 @@ erDiagram
 | `Refund` | `buyerAmountMyrCents`, `providerCreditUsdCents` (nullable, 0 allowed), status | The two refund amounts stay separate, as the assignment requires. |
 | `ProviderCall` | Each provider create call, unique `idempotencyKey` | The stub provider uses this table. The real provider applies the same key. |
 | `ProviderWebhookEvent` | Each webhook body, unique `eventKey`, `signatureValid`, `error` | The unique key is the idempotency lock for webhooks. The row also helps support. |
-| `ChannelSyncJob` | Outbox for Shopee and Lazada price pushes | A platform push can fail. The job stays until the push succeeds. |
 
 ### 3.2 Rules that the schema enforces
 
@@ -107,7 +105,8 @@ erDiagram
 - **Why are there no totals on the listing row?** A stored count or price range drifts from the rows. The API uses an aggregate query. Only the platform limits are copied, because they are a business rule, not a total.
 - **Why is `RefundUnit` not a table?** `EsimUnit.refundId` holds the link, and a unit has at most one refund. A second table would allow two refunds for one eSIM.
 - **Why is there no marketplace id map table?** Two columns do the job. The platform item id is on the listing and the platform sku is on the variation, both written when we publish the listing to the platform. The lookup is `(channel, platformListingId)` then `platformSku`. A map table is the upgrade path when one variation must sit on two platform listings.
-- **Why is there no price history table?** No flow reads it. The price of a past sale is on `OrderItem.unitPriceMyrCents`, and the price of a past push is in `ChannelSyncJob.payload`. An audit table that nothing queries is dead weight, so I left it out. If support needs "who changed this price and when", I would add the table with a read endpoint in the same change.
+- **Why is there no price history table?** No flow reads it. The price of a past sale is on `OrderItem.unitPriceMyrCents`, and the price that the platform holds is the price we sent. An audit table that nothing queries is dead weight, so I left it out. If support needs "who changed this price and when", I would add the table with a read endpoint in the same change.
+- **Why is there no push queue?** The push is a manual step. The admin sends the current price list of a channel with one request. The platform keeps the last price we sent, and a second send of the same price changes nothing. A queue is the upgrade path when the pushes must be automatic.
 
 ## 4. Listing grouping (requirement 1)
 
@@ -213,11 +212,61 @@ The two data plan rows are the same bands as the assignment example, with the sa
 - The provider cost is `netPrice` in USD.
 - The default price is cost × 1.5 at 1 USD = 4.00 MYR.
 - Both values are in `AppConfig`. Environment variables are the fallback.
-- `PATCH /api/variations/:id/price` overrides one variation.
-- An override on Shopee or Lazada also writes a `ChannelSyncJob`.
-- `POST /api/jobs/price-push` is the worker stub. It marks each job `DONE`.
+- `PATCH /api/variations/:id/price` overrides one variation and names the push route.
+- An override answers with `pricePushRequired: true` and the push route.
+- `POST /api/listings/CHANNEL/price-push` sends the current price list of one channel.
+  It is a stub: it counts the published variations and skips the rest.
 
 Example: cost USD 10.00 → 1000 cents → 1000 × 1.5 × 4 = 6000 sen = MYR 60.00.
+
+### 5.1 How a price changes: build the listings, then push
+
+The stored listing price and the checkout price are two different numbers.
+
+| Path | Price used |
+|---|---|
+| Shop page (`GET /api/listings`) | `Variation.priceMyrCents`, written by the last build |
+| New order, price not overridden | Provider cost x the current `AppConfig` values |
+| New order, price overridden | `Variation.priceMyrCents`, the admin value |
+
+So a change of the markup or of the exchange rate starts a sequence:
+
+1. `PATCH /api/admin/pricing` changes `AppConfig`. The answer sets
+   `listingPricesStale: true` and gives the next two steps. No shop price
+   changes yet.
+2. `npm run listings:build` writes the new price on every variation that has no
+   admin override.
+3. `POST /api/listings/SHOPEE/price-push` and
+   `POST /api/listings/LAZADA/price-push` send the channel price lists. The stub
+   counts the published variations.
+
+Until step 2 finishes, the shop page shows the previous price while the
+checkout uses the new rate. This is the known gap of the simple design. The
+answer of step 1 warns the admin for this reason. The seed makes both numbers
+agree, so a fresh database has no gap.
+
+A rebuild never overwrites an admin override. The override price stays, so the
+marketplace keeps the price that support agreed with the buyer.
+
+`PATCH /api/admin/pricing` answers like this:
+
+```json
+{
+  "config": { "markupPercent": 200, "fxUsdMyrE4": 40000 },
+  "previous": { "markupPercent": 150, "fxUsdMyrE4": 40000 },
+  "listingPricesStale": true,
+  "affectedVariations": 1710,
+  "message": "The default price changed. The listings still show the previous price. Run the listings build, then push the prices to Shopee and Lazada.",
+  "nextSteps": [
+    { "step": 1, "action": "npm run listings:build", "what": "write the new price on every variation" },
+    { "step": 2, "action": "POST /api/listings/SHOPEE/price-push", "what": "send the Shopee prices" },
+    { "step": 3, "action": "POST /api/listings/LAZADA/price-push", "what": "send the Lazada prices" }
+  ]
+}
+```
+
+Each order keeps `Order.fxUsdMyrE4`, and each item keeps its price. A later
+change never rewrites an old profit.
 
 ## 6. Orders and idempotency
 
@@ -287,8 +336,9 @@ Report: `GET /api/reports/profit` gives profit by day, channel and country. I ch
 |---|---|---|
 | GET | `/health` | Liveness check |
 | GET | `/api/listings?channel=SHOPEE` | Listings and variations of one channel |
+| PATCH | `/api/admin/pricing` | Change the markup or the exchange rate |
 | PATCH | `/api/variations/:id/price` | Admin price override |
-| POST | `/api/jobs/price-push` | Price push worker stub |
+| POST | `/api/listings/:channel/price-push` | Push the price list of one channel |
 | POST | `/api/orders` | Website order |
 | GET | `/api/orders/:id` | Order, items, units, refunds |
 | GET | `/api/orders/:id/profit` | Profit breakdown |
@@ -358,6 +408,16 @@ DATABASE_URL="file:/Users/you/.esim-data/dev.db"
 
 Run `npm run db:push` and `npm run seed` again.
 
+The seed writes demo platform ids: `Listing.platformListingId = ITEM-<id>` and
+`Variation.platformSku = SKU-<id>`. A real system gets these ids from Shopee or
+Lazada when it publishes the listing. With the demo ids you can call the
+marketplace webhook by hand:
+
+```bash
+curl -s -X POST localhost:3000/webhooks/shopee -H 'content-type: application/json' \
+  -d '{"order_sn":"SN-1","escrow_amount":50,"item_list":[{"item_id":"ITEM-13","model_id":"SKU-603","model_quantity_purchased":1}]}'
+```
+
 ## 11. Tests
 
 ```bash
@@ -417,7 +477,7 @@ The suite has 26 tests in 3 files. Jest uses a separate database file, `prisma/t
 
 | Requirement | State |
 |---|---|
-| 2. Pricing | Works. The platform push is an outbox job with a stub worker. |
+| 2. Pricing | Works. The platform push is a manual request with a stub client. |
 | 3. Orders | Works. The Shopee and Lazada routes accept a push body with the order lines. No live partner client. |
 | 4. Refunds | Works. A marketplace refund callback must map its body to `POST /api/refunds` with `source = SHOPEE` or `LAZADA`. |
 | 5. Profit | Works from stored amounts. A live escrow and finance import is not included. |

@@ -62,11 +62,15 @@ Where: `prisma/schema.prisma`, README section 3.
 
 - [x] Cost in USD, sell in MYR.
 - [x] Default price: cost x 1.5 at 1 USD = 4.00 MYR.
-- [x] Markup and exchange rate configurable in `AppConfig`.
+- [x] Markup and exchange rate configurable in `AppConfig` through `PATCH /api/admin/pricing`.
+- [x] The pricing answer states that the listing prices are stale and gives the next two steps.
 - [x] Admin override for one variation.
 - [x] A price can differ between the three channels.
-- [x] Price change on Shopee or Lazada writes a push job.
-- [~] The push worker calls no real platform endpoint. It is a stub.
+- [x] A price change on Shopee or Lazada answers with `pricePushRequired` and the push route.
+- [x] A pricing change needs a rebuild, then a price push. The API answer says so.
+- [x] A rebuild keeps an admin price.
+- [x] The admin pushes a channel price list by hand with `POST /api/listings/:channel/price-push`.
+- [~] That push calls no real platform endpoint. It is a stub.
 
 ## 4. Incoming orders
 
@@ -119,7 +123,7 @@ Where: `prisma/schema.prisma`, README section 3.
 - [x] README: start steps from a clean machine.
 - [x] README: test steps and test coverage.
 - [x] README: assumptions, thin parts and next steps.
-- [x] Seed data: 570 products, 55 listings, 1710 variations, one demo order.
+- [x] Seed data: 570 products, 55 listings, 1710 variations, demo platform ids, one demo order.
 
 ## Quality checks
 
