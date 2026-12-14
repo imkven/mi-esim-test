@@ -193,7 +193,7 @@ function buildGrid(
 }
 
 // ---------------------------------------------------------------------------
-// Geometry helpers
+// Rectangle helpers
 // ---------------------------------------------------------------------------
 
 function rectDays(grid: Grid, rect: Rect): number[] {
@@ -494,7 +494,7 @@ export function checkPlans(
 }
 
 // ---------------------------------------------------------------------------
-// Baseline for the README
+// Baseline comparison
 // ---------------------------------------------------------------------------
 
 // The simple grouping: one listing for each country and plan type.
