@@ -50,7 +50,7 @@ Where: `src/grouping/engine.ts`, `src/scripts/print-grouping.ts`, `docs/GROUPING
 - [x] Platform ids use two columns, not a map table: `Listing.platformListingId` and `Variation.platformSku`.
 - [x] Order, order item and eSIM unit in three levels. The unit carries idempotency, delivery and refund.
 - [x] Cost and exchange rate snapshots on the order and the item.
-- [x] Unique keys for order, provider call, SKU, unit number and delivery.
+- [x] Unique keys for order, SKU, unit number and delivery.
 - [x] Price history is not a table. See README 3.4 for the reason.
 - [x] Indexes for the shop page, the webhook path, the retry worker and the report.
 - [x] Diagram and walk-through in the README.

@@ -25,7 +25,6 @@ export async function resetDb(prisma: PrismaService): Promise<void> {
     prisma.variation.deleteMany(),
     prisma.listing.deleteMany(),
     prisma.providerProduct.deleteMany(),
-    prisma.providerCall.deleteMany(),
     prisma.appConfig.deleteMany(),
   ]);
 }

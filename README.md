@@ -67,12 +67,11 @@ erDiagram
 | `EsimUnit` | One row for each eSIM we buy: `idempotencyKey`, ICCID, LPA string, provider status, `refundId` | **The unit is the aggregate.** One unit has one provider order, one idempotency key and one refund. An order with quantity 3 has three units. |
 | `Delivery` | Stub delivery row for each unit, `revokedAt` | A refund revokes the delivery. A revoked row cannot send again. |
 | `Refund` | `buyerAmountMyrCents`, `providerCreditUsdCents` (nullable, 0 allowed), status | The two refund amounts stay separate, as the assignment requires. |
-| `ProviderCall` | Each provider create call, unique `idempotencyKey` | The stub provider uses this table. The real provider applies the same key. |
 
 ### 3.2 Rules that the schema enforces
 
 1. `EsimUnit.idempotencyKey` is unique. The key exists before the provider call, so a retry cannot buy a second eSIM.
-2. `ProviderCall.idempotencyKey` is unique. The stub provider answers a retry with the first result, like the real provider.
+2. `EsimUnit.idempotencyKey` is unique, and the same key is reused on a retry. The stub provider keeps its own ledger in memory, because the real provider owns that state.
 3. `Order(channel, channelOrderNo)` is unique. A repeated marketplace push is one order.
 4. `Order(channel, externalOrderNo)` is unique. Shopee and Lazada retries are safe.
 5. `Delivery.unitId` is unique. A duplicate webhook cannot send the eSIM twice.
@@ -368,7 +367,7 @@ The API listens on port 3000.
 | `npm run db:push` | Create the tables, no migration history | First start, or after a schema change | `prisma/schema.prisma`, `.env` | The database file |
 | `npm run db:migrate` | Create a migration and apply it | You want a migration history | `prisma/schema.prisma`, `.env` | `prisma/migrations/`, the database |
 | `npm run seed` | Fill a clean database | First start | `data/provider-products.json`, `prisma/seed.ts` | `AppConfig`, `ProviderProduct`, `Listing`, `Variation`, one demo order |
-| `npm run start` | Start the API | You want to call the API | The database, `.env` | HTTP answers, and `Delivery` and `ProviderCall` rows at run time |
+| `npm run start` | Start the API | You want to call the API | The database, `.env` | HTTP answers and `Delivery` rows at run time |
 | `npm run dev` | Start with watch mode | You change the code | The database, `.env` | Same as `start` |
 | `npm run catalogue:sync` | Import the provider catalogue | The provider changes a product or a price | `data/provider-products.json` | `ProviderProduct` |
 | `npm run listings:build` | Build the listings and the variations | A channel rule, the markup, the FX rate or the catalogue changes | `ProviderProduct`, `AppConfig`, the rules in `src/domain/channel-rules.ts` | `Listing`, `Variation`. It deletes the listings that no order uses. |

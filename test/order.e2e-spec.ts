@@ -1,17 +1,20 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { ProviderService } from '../src/provider/provider.service';
 import type { Fixture } from './helpers';
 import { createTestApp, getUnits, orderCreatedBody, resetDb, seedFixture, signBody } from './helpers';
 
 describe('order handling', () => {
   let app: INestApplication;
   let prisma: PrismaService;
+  let provider: ProviderService;
   let fixture: Fixture;
 
   beforeEach(async () => {
     app = await createTestApp();
     prisma = app.get(PrismaService);
+    provider = app.get(ProviderService);
     await resetDb(prisma);
     fixture = await seedFixture(prisma);
   });
@@ -40,7 +43,7 @@ describe('order handling', () => {
     }
 
     // One create call for each unit.
-    expect(await prisma.providerCall.count()).toBe(2);
+    expect(provider.callCount).toBe(2);
 
     // The website sends the same clientOrderId again. This is a retry.
     const second = await placeWebsiteOrder('WEB-TEST-1', 2);
@@ -49,7 +52,7 @@ describe('order handling', () => {
     expect(second.body.orderId).toBe(first.body.orderId);
 
     // No second eSIM and no second provider call.
-    expect(await prisma.providerCall.count()).toBe(2);
+    expect(provider.callCount).toBe(2);
     expect(await prisma.esimUnit.count()).toBe(2);
     expect(await prisma.order.count()).toBe(1);
   });

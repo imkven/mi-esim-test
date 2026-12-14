@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { config } from '../config';
-import { PrismaService } from '../prisma/prisma.service';
 
 export interface CreateOrderInput {
   productCode: string;
@@ -49,30 +48,34 @@ export interface ProviderClient {
 // The in-process stub. It copies the provider rules that matter:
 // one call buys one eSIM, and the same idempotency key returns the same
 // provider order number.
+//
+// The ledger stays in memory. The real provider owns this state, so the
+// database has no table for it. The call log lets a test or a demo prove that
+// one unit makes one call.
 export class FakeProviderClient implements ProviderClient {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly orderNoByKey = new Map<string, string>();
+  private readonly calls: CreateOrderInput[] = [];
 
   async createOrder(input: CreateOrderInput): Promise<CreateOrderResult> {
-    const existing = await this.prisma.providerCall.findUnique({
-      where: { idempotencyKey: input.idempotencyKey },
-    });
-    if (existing) return { providerOrderNo: existing.providerOrderNo };
+    const existing = this.orderNoByKey.get(input.idempotencyKey);
+    if (existing) return { providerOrderNo: existing };
 
     const providerOrderNo = `PV${Date.now()}${Math.floor(Math.random() * 10000)
       .toString()
       .padStart(4, '0')}`;
 
-    await this.prisma.providerCall.create({
-      data: {
-        idempotencyKey: input.idempotencyKey,
-        productCode: input.productCode,
-        channelOrderNo: input.channelOrderNo,
-        providerOrderNo,
-        mode: 'fake',
-      },
-    });
+    this.orderNoByKey.set(input.idempotencyKey, providerOrderNo);
+    this.calls.push(input);
 
     return { providerOrderNo };
+  }
+
+  get callCount(): number {
+    return this.calls.length;
+  }
+
+  get callLog(): readonly CreateOrderInput[] {
+    return this.calls;
   }
 }
 
@@ -153,13 +156,18 @@ export class HttpProviderClient implements ProviderClient {
 export class ProviderService {
   private readonly client: ProviderClient;
 
-  // PROVIDER_MODE=fake uses the stub. PROVIDER_MODE=http uses the real client.
-  constructor(prisma: PrismaService) {
-    this.client = config.providerMode === 'http' ? new HttpProviderClient() : new FakeProviderClient(prisma);
+  constructor() {
+    this.client = config.providerMode === 'http' ? new HttpProviderClient() : new FakeProviderClient();
   }
 
   createOrder(input: CreateOrderInput): Promise<CreateOrderResult> {
     return this.client.createOrder(input);
+  }
+
+  // Number of provider calls in this process. The HTTP client keeps its log at
+  // the provider, so it always answers 0 here.
+  get callCount(): number {
+    return this.client instanceof FakeProviderClient ? this.client.callCount : 0;
   }
 
   newIdempotencyKey(): string {

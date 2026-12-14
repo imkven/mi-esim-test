@@ -183,18 +183,6 @@ model Delivery {
   unit EsimUnit @relation(fields: [unitId], references: [id])
 }
 
-// Ledger of provider create calls. The FakeProvider uses the unique key to
-// act like the real provider: the same key never buys a second eSIM.
-model ProviderCall {
-  id              Int      @id @default(autoincrement())
-  idempotencyKey  String   @unique
-  productCode     String
-  channelOrderNo  String
-  providerOrderNo String
-  mode            String   @default("fake")
-  createdAt       DateTime @default(now())
-}
-
 // One refund request. Buyer amount and provider credit stay separate.
 model Refund {
   id                       Int       @id @default(autoincrement())
