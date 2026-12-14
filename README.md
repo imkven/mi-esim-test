@@ -2,6 +2,9 @@
 
 A backend for travel eSIM resale on three channels: our website, Shopee MY and Lazada MY.
 
+This repository is an answer to the take-home assignment in `pack/README.md`.
+It is not a complete code base.
+
 ## 0. Repository map
 
 | Path | Content |
